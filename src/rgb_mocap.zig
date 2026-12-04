@@ -41,27 +41,57 @@ fn readExact(r: *std.Io.File.Reader, dst: []u8) !bool {
 const CROP_Y0: usize = 240;
 const CROP_H: usize = 1440; // 1080 * 4 / 3
 
+const V8 = @Vector(8, f32);
+
 fn prepRtmw3d(src: []const u8, out: []f32) void {
-    // MMPose RTMPose/RTMW3D standard BGR normalization: mean=[123.675, 116.28, 103.53], std=[58.395, 57.12, 57.375]
-    const mean = [3]f32{ 123.675, 116.28, 103.53 };
-    const inv_sd = [3]f32{ 1.0 / 58.395, 1.0 / 57.12, 1.0 / 57.375 };
+    // 8-wide @Vector(8, f32) SIMD batched CHW normalization (MW=288 = 36*8)
+    const mean_r: V8 = @splat(123.675);
+    const mean_g: V8 = @splat(116.28);
+    const mean_b: V8 = @splat(103.53);
+    const inv_r: V8 = @splat(1.0 / 58.395);
+    const inv_g: V8 = @splat(1.0 / 57.12);
+    const inv_b: V8 = @splat(1.0 / 57.375);
     const plane: usize = MW * MH;
     for (0..MH) |y| {
         const sy: usize = CROP_Y0 + (y * CROP_H) / MH;
         const row: usize = sy * SW;
-        for (0..MW) |x| {
-            const sx: usize = (x * SW) / MW;
-            const p: usize = (row + sx) * 4;
-            const r: f32 = @floatFromInt(src[p]);
-            const g: f32 = @floatFromInt(src[p + 1]);
-            const b: f32 = @floatFromInt(src[p + 2]);
-            const idx: usize = y * MW + x;
-            // Channel order: R, G, B (standard MMPose to_rgb=True)
-            out[idx] = (r - mean[0]) * inv_sd[0];
-            out[plane + idx] = (g - mean[1]) * inv_sd[1];
-            out[2 * plane + idx] = (b - mean[2]) * inv_sd[2];
+        const row_out: usize = y * MW;
+        var x: usize = 0;
+        while (x + 8 <= MW) : (x += 8) {
+            var vr: V8 = undefined;
+            var vg: V8 = undefined;
+            var vb: V8 = undefined;
+            inline for (0..8) |lane| {
+                const sx: usize = ((x + lane) * SW) / MW;
+                const p: usize = (row + sx) * 4;
+                vr[lane] = @floatFromInt(src[p]);
+                vg[lane] = @floatFromInt(src[p + 1]);
+                vb[lane] = @floatFromInt(src[p + 2]);
+            }
+            const nr: [8]f32 = (vr - mean_r) * inv_r;
+            const ng: [8]f32 = (vg - mean_g) * inv_g;
+            const nb: [8]f32 = (vb - mean_b) * inv_b;
+            const idx = row_out + x;
+            @memcpy(out[idx .. idx + 8], &nr);
+            @memcpy(out[plane + idx .. plane + idx + 8], &ng);
+            @memcpy(out[2 * plane + idx .. 2 * plane + idx + 8], &nb);
         }
     }
+}
+
+fn argmaxSimcc8(slice: []const f32) struct { idx: usize, val: f32 } {
+    // @Vector(8, f32) accumulator: zero horizontal @reduce inside the hot loop
+    var vmax: V8 = slice[0..8].*;
+    var i: usize = 8;
+    while (i + 8 <= slice.len) : (i += 8) {
+        const v: V8 = slice[i .. i + 8][0..8].*;
+        vmax = @max(vmax, v);
+    }
+    const best_val = @reduce(.Max, vmax);
+    for (slice, 0..) |v, idx| {
+        if (v >= best_val) return .{ .idx = idx, .val = v };
+    }
+    return .{ .idx = 0, .val = slice[0] };
 }
 
 fn decodeSimcc(sx: []const f32, sy: []const f32, sz: []const f32, out: *[23]Joint3D) void {
@@ -70,26 +100,14 @@ fn decodeSimcc(sx: []const f32, sy: []const f32, sz: []const f32, out: *[23]Join
         const oy = sy[k * BY .. (k + 1) * BY];
         const oz = sz[k * BZ .. (k + 1) * BZ];
 
-        var ix: usize = 0;
-        var mx: f32 = ox[0];
-        for (1..BX) |i| {
-            if (ox[i] > mx) { mx = ox[i]; ix = i; }
-        }
-        var iy: usize = 0;
-        var my: f32 = oy[0];
-        for (1..BY) |i| {
-            if (oy[i] > my) { my = oy[i]; iy = i; }
-        }
-        var iz: usize = 0;
-        var mz: f32 = oz[0];
-        for (1..BZ) |i| {
-            if (oz[i] > mz) { mz = oz[i]; iz = i; }
-        }
+        const rx = argmaxSimcc8(ox);
+        const ry = argmaxSimcc8(oy);
+        const rz = argmaxSimcc8(oz);
 
-        const px = (@as(f32, @floatFromInt(ix)) * 0.5) * (@as(f32, @floatFromInt(SW)) / @as(f32, @floatFromInt(MW)));
-        const py = @as(f32, @floatFromInt(CROP_Y0)) + (@as(f32, @floatFromInt(iy)) * 0.5) * (@as(f32, @floatFromInt(CROP_H)) / @as(f32, @floatFromInt(MH)));
-        const pz = (@as(f32, @floatFromInt(iz)) / @as(f32, @floatFromInt(BZ)) - 0.5) * 2.0;
-        const sc = @min(mx, my);
+        const px = (@as(f32, @floatFromInt(rx.idx)) * 0.5) * (@as(f32, @floatFromInt(SW)) / @as(f32, @floatFromInt(MW)));
+        const py = @as(f32, @floatFromInt(CROP_Y0)) + (@as(f32, @floatFromInt(ry.idx)) * 0.5) * (@as(f32, @floatFromInt(CROP_H)) / @as(f32, @floatFromInt(MH)));
+        const pz = (@as(f32, @floatFromInt(rz.idx)) / @as(f32, @floatFromInt(BZ)) - 0.5) * 2.0;
+        const sc = @min(rx.val, ry.val);
         out[k] = .{ .x = px, .y = py, .z = pz, .score = sc };
     }
 }

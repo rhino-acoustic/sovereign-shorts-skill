@@ -474,12 +474,23 @@ fn writeBmp24(io: std.Io, path: []const u8, rgba_buf: []const u8, out_bmp: []u8)
     var si: usize = 0;
     var di: usize = 54;
     const px_cnt: usize = SW * SH;
-    for (0..px_cnt) |_| {
-        out_bmp[di] = rgba_buf[si + 2];
+    const blocks4: usize = px_cnt / 4;
+    for (0..blocks4) |_| {
+        // 4-pixel batched RGBA->BGR24 unroll (adopted from batched SIMD loop pattern)
+        out_bmp[di + 0] = rgba_buf[si + 2];
         out_bmp[di + 1] = rgba_buf[si + 1];
-        out_bmp[di + 2] = rgba_buf[si];
-        si += 4;
-        di += 3;
+        out_bmp[di + 2] = rgba_buf[si + 0];
+        out_bmp[di + 3] = rgba_buf[si + 6];
+        out_bmp[di + 4] = rgba_buf[si + 5];
+        out_bmp[di + 5] = rgba_buf[si + 4];
+        out_bmp[di + 6] = rgba_buf[si + 10];
+        out_bmp[di + 7] = rgba_buf[si + 9];
+        out_bmp[di + 8] = rgba_buf[si + 8];
+        out_bmp[di + 9] = rgba_buf[si + 14];
+        out_bmp[di + 10] = rgba_buf[si + 13];
+        out_bmp[di + 11] = rgba_buf[si + 12];
+        si += 16;
+        di += 12;
     }
     var f = try std.Io.Dir.cwd().createFile(io, path, .{});
     defer f.close(io);

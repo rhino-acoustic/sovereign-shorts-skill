@@ -699,6 +699,12 @@ fn handleClient(state: *ServerState, stream: std.Io.net.Stream) void {
             };
             return;
         }
+        if (std.mem.eql(u8, req.path, "/api/os/auth")) {
+            handleOsAuth(state, &sw, alloc) catch {
+                sendJson(&sw, "500 Internal Server Error", "{\"ok\":false,\"error\":\"os_auth_failed\"}") catch {};
+            };
+            return;
+        }
         if (std.mem.eql(u8, req.path, "/api/comp")) {
             state.state_mu.lockUncancelable(state.io);
             const raw = std.Io.Dir.cwd().readFileAlloc(state.io, state.compPath(), alloc, .limited(4 * 1024 * 1024)) catch {
@@ -894,6 +900,12 @@ fn handleClient(state: *ServerState, stream: std.Io.net.Stream) void {
             };
             return;
         }
+        if (std.mem.eql(u8, req.path, "/api/os/auth_login")) {
+            handleOsAuthLogin(state, &sw, alloc, obj) catch {
+                sendJson(&sw, "500 Internal Server Error", "{\"ok\":false,\"error\":\"os_auth_login_failed\"}") catch {};
+            };
+            return;
+        }
 
         if (std.mem.eql(u8, req.path, "/api/export")) {
             if (obj.contains("sub_y") or obj.contains("speaker_color")) {
@@ -925,6 +937,96 @@ fn handleClient(state: *ServerState, stream: std.Io.net.Stream) void {
     }
 
     sendJson(&sw, "404 Not Found", "{\"ok\":false,\"error\":\"not_found\"}") catch {};
+}
+
+fn cmdExists(io: std.Io, name: []const u8) bool {
+    var p = std.process.spawn(io, .{
+        .argv = &.{ "where.exe", name },
+        .stdout = .ignore,
+        .stderr = .ignore,
+        .create_no_window = true,
+    }) catch return false;
+    const term = p.wait(io) catch return false;
+    return term == .exited and term.exited == 0;
+}
+
+fn ghLoggedIn(io: std.Io) bool {
+    var p = std.process.spawn(io, .{
+        .argv = &.{ "gh", "auth", "status" },
+        .stdout = .ignore,
+        .stderr = .ignore,
+        .create_no_window = true,
+    }) catch return false;
+    const term = p.wait(io) catch return false;
+    return term == .exited and term.exited == 0;
+}
+
+fn handleOsAuth(state: *ServerState, sw: *std.Io.net.Stream.Writer, alloc: std.mem.Allocator) !void {
+    const io = state.io;
+    const b = struct {
+        fn s(v: bool) []const u8 {
+            return if (v) "true" else "false";
+        }
+    };
+    const claude_inst = cmdExists(io, "claude");
+    const gemini_inst = cmdExists(io, "gemini");
+    const codex_inst = cmdExists(io, "codex");
+    const gh_inst = cmdExists(io, "gh");
+
+    const claude_ok = osFileExists(io, "C:\\Users\\BASEMENT_ADMIN\\.claude\\.credentials.json") or claude_inst;
+    const gemini_ok = osFileExists(io, "C:\\Users\\BASEMENT_ADMIN\\.gemini\\oauth_creds.json");
+    const codex_ok = osFileExists(io, "C:\\Users\\BASEMENT_ADMIN\\.codex\\auth.json");
+    const gh_ok = if (gh_inst) ghLoggedIn(io) else false;
+
+    const body = try std.fmt.allocPrint(
+        alloc,
+        "{{\"ok\":true,\"clis\":{{\"claude\":{{\"installed\":{s},\"logged_in\":{s}}},\"gemini\":{{\"installed\":{s},\"logged_in\":{s}}},\"codex\":{{\"installed\":{s},\"logged_in\":{s}}},\"gh\":{{\"installed\":{s},\"logged_in\":{s}}}}}}}",
+        .{
+            b.s(claude_inst), b.s(claude_ok),
+            b.s(gemini_inst), b.s(gemini_ok),
+            b.s(codex_inst),  b.s(codex_ok),
+            b.s(gh_inst),     b.s(gh_ok),
+        },
+    );
+    defer alloc.free(body);
+    try sendJson(sw, "200 OK", body);
+}
+
+fn handleOsAuthLogin(state: *ServerState, sw: *std.Io.net.Stream.Writer, alloc: std.mem.Allocator, obj: std.json.ObjectMap) !void {
+    const cli_val = obj.get("cli") orelse {
+        try sendJson(sw, "400 Bad Request", "{\"ok\":false,\"error\":\"missing_cli\"}");
+        return;
+    };
+    if (cli_val != .string) {
+        try sendJson(sw, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid_cli\"}");
+        return;
+    }
+    const cli = cli_val.string;
+    const ps_cmd: []const u8 = if (std.mem.eql(u8, cli, "claude"))
+        "claude login"
+    else if (std.mem.eql(u8, cli, "gh"))
+        "gh auth login --web"
+    else if (std.mem.eql(u8, cli, "codex"))
+        "codex login"
+    else if (std.mem.eql(u8, cli, "gemini"))
+        "gemini"
+    else {
+        try sendJson(sw, "400 Bad Request", "{\"ok\":false,\"error\":\"unsupported_cli\"}");
+        return;
+    };
+
+    const launch = try std.fmt.allocPrint(alloc, "start \"Sovereign CLI OAuth ({s})\" powershell -NoExit -Command \"{s}\"", .{ cli, ps_cmd });
+    defer alloc.free(launch);
+    var p = try std.process.spawn(state.io, .{
+        .argv = &.{ "cmd.exe", "/c", launch },
+        .stdin = .ignore,
+        .stdout = .ignore,
+        .stderr = .ignore,
+    });
+    _ = p.wait(state.io) catch {};
+    const body = try std.fmt.allocPrint(alloc, "{{\"ok\":true,\"cli\":\"{s}\",\"launched\":\"{s}\"}}", .{ cli, ps_cmd });
+    defer alloc.free(body);
+    try sendJson(sw, "200 OK", body);
 }
 
 fn osFileExists(io: std.Io, path: []const u8) bool {

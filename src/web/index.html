@@ -2461,13 +2461,40 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
         if (!box) return;
         showToast("Sovereign Canvas OS 커널 상태 조회 중...");
         try {
-          const r = await fetch("/api/os/status");
+          const [r, rAuth] = await Promise.all([fetch("/api/os/status"), fetch("/api/os/auth")]);
           const d = await r.json();
+          const auth = await rAuth.json().catch(() => ({ clis: {} }));
           box.innerHTML = "";
           const hdr = document.createElement("div");
           hdr.style.cssText = "font-size:13px;font-weight:800;color:#a6e3a1;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,0.12);";
           hdr.textContent = `⚡ ${d.os || "Sovereign Canvas OS"} (:${d.port || 8765})`;
           box.appendChild(hdr);
+
+          const authCard = document.createElement("div");
+          authCard.className = "sub-card";
+          authCard.innerHTML = `<div class="sub-head"><span style="color:#f5bde6;font-weight:800;">🔑 로컬 CLI OAuth 로그인 브리지</span><span>127.0.0.1</span></div>`;
+          const clis = auth.clis || {};
+          for (const [key, label] of [["claude", "Claude CLI"], ["gemini", "Gemini CLI"], ["codex", "Codex CLI"], ["gh", "GitHub CLI"]]) {
+            const st = clis[key] || { installed: false, logged_in: false };
+            const rDiv = document.createElement("div");
+            rDiv.style.cssText = "display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-top:3px;";
+            const badge = st.logged_in ? "🟢 로그인됨" : (st.installed ? "🟡 로그인 필요" : "⚪ 미설치");
+            rDiv.innerHTML = `<span><b>${label}</b> · ${badge}</span>`;
+            const lb = document.createElement("button");
+            lb.className = "sub-btn";
+            lb.textContent = "🔑 로그인";
+            lb.addEventListener("click", async () => {
+              showToast(`${label} 공식 OAuth 브라우저 로그인 창 여는 중...`, 2500);
+              await fetch("/api/os/auth_login", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ cli: key }),
+              });
+            });
+            rDiv.appendChild(lb);
+            authCard.appendChild(rDiv);
+          }
+          box.appendChild(authCard);
 
           const actCard = document.createElement("div");
           actCard.className = "sub-card";
