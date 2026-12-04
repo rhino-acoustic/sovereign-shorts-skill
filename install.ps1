@@ -82,14 +82,36 @@ if (-not (Test-Path (Join-Path $Root "models\eg2\eg2_embed512_int2.bin"))) {
 # 5. RTMW3D-X FP16 Monocular RGB 3D Mocap Model (178 MB, 133-Keypoint SimCC)
 Get-ReleaseAsset "model-rtmw3d-fp16.onnx" (Join-Path $Root "models\rtmw3d\rtmw3d-x-fp16w.onnx")
 
-# 6. kit-1202 Korean STT + Diarization
+# 6. kit-1202 Korean STT + Diarization (U2++ 2nd-pass reranker + 120Hz HPF + AGC3200)
 $kitDir = Join-Path $Root "kit-1202"
+$expectedKitSha = "3c092f512e9ea0d7b4301c9ed23aa3eb3b4b92070d409d4f68677cfff2f8b77f"
 if (-not (Test-Path (Join-Path $kitDir "subs.cmd"))) {
     Write-Host "[kit-1202] Cloning STT bundle..." -ForegroundColor Yellow
     git clone https://github.com/rhino-acoustic/kit-1202 $kitDir
+} else {
+    Write-Host "[kit-1202] Updating STT bundle..." -ForegroundColor Yellow
+    git -C $kitDir pull --ff-only
+}
+$kitZip = Join-Path $kitDir "b13_1202.zip"
+$u2Bin  = Join-Path $kitDir "kit\model\10th\u2.bin"
+$needRefresh = $false
+if (-not (Test-Path $u2Bin)) { $needRefresh = $true }
+if (Test-Path $kitZip) {
+    $curSha = (Get-FileHash $kitZip -Algorithm SHA256).Hash.ToLower()
+    if ($curSha -ne $expectedKitSha) { $needRefresh = $true }
+}
+if ($needRefresh) {
+    Write-Host "[kit-1202] Refreshing stale kit package to U2++ release..." -ForegroundColor Yellow
+    Remove-Item -Force -ErrorAction SilentlyContinue $kitZip
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $kitDir "kit")
 }
 if (Test-Path (Join-Path $kitDir "setup.ps1")) {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $kitDir "setup.ps1")
+    Push-Location $kitDir
+    try {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $kitDir "setup.ps1")
+    } finally {
+        Pop-Location
+    }
 }
 
 # 7. Check & Install FFmpeg + Refresh PATH in current session
