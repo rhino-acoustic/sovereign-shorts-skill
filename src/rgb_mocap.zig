@@ -182,14 +182,29 @@ pub fn main(init: std.process.Init) !void {
         }
     }
 
+    const has_b4 = blk: {
+        std.Io.Dir.cwd().access(init.io, "models/rtmw3d/rtmw3d-x-fp16w-b4.onnx", .{}) catch break :blk false;
+        break :blk true;
+    };
+    const batch: usize = if (has_b4) 4 else 1;
+    ort.capture = false;
     const o = try ort.Ort.init(L("models/ort/onnxruntime.dll"));
-    const sess = try o.open(L("models/rtmw3d/rtmw3d-x-fp16w.onnx"), 0, &.{});
+    const sess = if (has_b4)
+        try o.open(L("models/rtmw3d/rtmw3d-x-fp16w-b4.onnx"), 0, &.{})
+    else
+        try o.open(L("models/rtmw3d/rtmw3d-x-fp16w.onnx"), 0, &.{});
 
-    const frame_rgba = try a.alloc(u8, SW * SH * 4);
-    const in_tensor = try a.alloc(f32, 3 * MH * MW);
-    const out_x = try a.alloc(f32, NK * BX);
-    const out_y = try a.alloc(f32, NK * BY);
-    const out_z = try a.alloc(f32, NK * BZ);
+    const frame_bytes: usize = SW * SH * 4;
+    const in_frame_floats: usize = 3 * MH * MW;
+    const out_x_stride: usize = NK * BX;
+    const out_y_stride: usize = NK * BY;
+    const out_z_stride: usize = NK * BZ;
+
+    const frame_batch = try a.alloc(u8, batch * frame_bytes);
+    const in_tensor = try a.alloc(f32, batch * in_frame_floats);
+    const out_x = try a.alloc(f32, batch * out_x_stride);
+    const out_y = try a.alloc(f32, batch * out_y_stride);
+    const out_z = try a.alloc(f32, batch * out_z_stride);
 
     const max_frames: usize = @intFromFloat(@ceil(max_sec * 30.0));
     var dec = try std.process.spawn(init.io, .{
@@ -222,31 +237,55 @@ pub fn main(init: std.process.Init) !void {
 
     var jb: std.ArrayList(u8) = .empty;
     defer jb.deinit(a);
-    try jb.appendSlice(a, "{\"fps\":30,\"width\":1080,\"height\":1920,\"model\":\"rtmw3d-x-fp16\",\"joints_count\":23,\"frames\":[\n");
+    try jb.appendSlice(a, "{\"fps\":30,\"width\":1080,\"height\":1920,\"model\":\"rtmw3d-x-fp16-b4\",\"joints_count\":23,\"frames\":[\n");
 
     const t0 = std.Io.Clock.awake.now(init.io);
     var f: usize = 0;
-    while (f < max_frames) : (f += 1) {
-        if (!(try readExact(&dr, frame_rgba))) break;
-        prepRtmw3d(frame_rgba, in_tensor);
-        try o.run3(sess, "input", in_tensor, &.{ 1, 3, MH, MW }, .{ "output", "1554", "1556" }, .{ out_x, out_y, out_z });
-
-        var joints: [23]Joint3D = undefined;
-        decodeSimcc(out_x, out_y, out_z, &joints);
-
-        if (f > 0) try jb.appendSlice(a, ",\n");
-        try jb.print(a, "{{\"f\":{d},\"t\":{d:.3},\"joints\":[", .{ f, @as(f64, @floatFromInt(f)) / 30.0 });
-        for (0..23) |k| {
-            if (k > 0) try jb.append(a, ',');
-            const j = joints[k];
-            try jb.print(a, "[{d:.1},{d:.1},{d:.3},{d:.2}]", .{ j.x, j.y, j.z, j.score });
+    while (f < max_frames) {
+        var got: usize = 0;
+        while (got < batch and (f + got) < max_frames) : (got += 1) {
+            const dst_rgba = frame_batch[got * frame_bytes .. (got + 1) * frame_bytes];
+            if (!(try readExact(&dr, dst_rgba))) break;
+            prepRtmw3d(dst_rgba, in_tensor[got * in_frame_floats .. (got + 1) * in_frame_floats]);
         }
-        try jb.appendSlice(a, "]}");
-
-        if (ew_opt) |*ew| {
-            drawSkeleton(frame_rgba, &joints);
-            try ew.interface.writeAll(frame_rgba);
+        if (got == 0) break;
+        // Pad remaining slots with last valid frame for static batch=4
+        var pad = got;
+        while (pad < batch) : (pad += 1) {
+            @memcpy(
+                in_tensor[pad * in_frame_floats .. (pad + 1) * in_frame_floats],
+                in_tensor[(got - 1) * in_frame_floats .. got * in_frame_floats],
+            );
         }
+
+        try o.run3(sess, "input", in_tensor, &.{ @intCast(batch), 3, MH, MW }, .{ "output", "1554", "1556" }, .{ out_x, out_y, out_z });
+
+        for (0..got) |b| {
+            const cur_f = f + b;
+            var joints: [23]Joint3D = undefined;
+            decodeSimcc(
+                out_x[b * out_x_stride .. (b + 1) * out_x_stride],
+                out_y[b * out_y_stride .. (b + 1) * out_y_stride],
+                out_z[b * out_z_stride .. (b + 1) * out_z_stride],
+                &joints,
+            );
+
+            if (cur_f > 0) try jb.appendSlice(a, ",\n");
+            try jb.print(a, "{{\"f\":{d},\"t\":{d:.3},\"joints\":[", .{ cur_f, @as(f64, @floatFromInt(cur_f)) / 30.0 });
+            for (0..23) |k| {
+                if (k > 0) try jb.append(a, ',');
+                const j = joints[k];
+                try jb.print(a, "[{d:.1},{d:.1},{d:.3},{d:.2}]", .{ j.x, j.y, j.z, j.score });
+            }
+            try jb.appendSlice(a, "]}");
+
+            if (ew_opt) |*ew| {
+                const f_rgba = frame_batch[b * frame_bytes .. (b + 1) * frame_bytes];
+                drawSkeleton(f_rgba, &joints);
+                try ew.interface.writeAll(f_rgba);
+            }
+        }
+        f += got;
     }
 
     try jb.appendSlice(a, "\n]}\n");
@@ -265,5 +304,5 @@ pub fn main(init: std.process.Init) !void {
 
     const ms = @divTrunc(t0.durationTo(std.Io.Clock.awake.now(init.io)).nanoseconds, 1_000_000);
     const per_f = if (f > 0) @divTrunc(ms, @as(i96, f)) else 0;
-    std.debug.print("[rgb_mocap] {s} · {d} frames · total {d} ms ({d} ms/frame)\n", .{ out_json, f, ms, per_f });
+    std.debug.print("[rgb_mocap] {s} · batch={d} · {d} frames · total {d} ms ({d} ms/frame)\n", .{ out_json, batch, f, ms, per_f });
 }
