@@ -82,11 +82,38 @@ const Space3DShader = if (!is_wasm) gooey.Shader(.{
     \\        float bld = sdBox3(float3(cl.x, p.y - (bh * 0.5 - 0.6), cl.y), float3(0.26, bh * 0.5, 0.26));
     \\        if (bld < res.x) res = float2(bld, 4.0);
     \\    } else {
-    \\        // Scene 2: 3D Bio / Artery Pulse
-    \\        float pulse = 0.08 * sin(p.z * 3.0 - t * 4.5);
-    \\        float tube = abs(length(p.xy) - (0.95 + pulse)) - 0.14;
-    \\        float core = length(p - float3(sin(t) * 0.2, cos(t * 1.3) * 0.15, 0.0)) - 0.28;
-    \\        res = (tube < core) ? float2(tube, 5.0) : float2(core, 6.0);
+    \\        // Scene 2: 4-Act Anatomy (FullBody X-Ray -> 45-deg Heart -> Artery Cutaway + Plaque + RBC + Diamond Stent)
+    \\        float act = frac(t / 60.0);
+    \\        if (act < 0.25) {
+    \\            float torso = length(float3(p.x * 1.15, (p.y + 0.05) * 0.65, p.z * 1.6)) - 0.88;
+    \\            float body = torso + abs(sin(p.y * 14.0)) * 0.03;
+    \\            float beat = 1.0 + 0.08 * pow(max(0.0, sin(t * 6.2)), 4.0);
+    \\            float heart = length((p - float3(0.12, 0.14, 0.16)) / beat) - 0.24;
+    \\            res = (body < heart) ? float2(body, 7.0) : float2(heart, 5.0);
+    \\        } else if (act < 0.50) {
+    \\            float beat = 1.0 + 0.07 * pow(max(0.0, sin(t * 6.5)), 4.0);
+    \\            float3 hp = p / beat;
+    \\            float h1 = length(hp * float3(1.05, 0.92, 1.15) - float3(0.0, 0.05, 0.0)) - 0.78;
+    \\            float h2 = length(hp - float3(-0.22, -0.45, 0.08)) - 0.52;
+    \\            float heart = min(h1, h2);
+    \\            float vessel = length(float2(hp.x - 0.18 * sin(hp.y * 3.5), hp.z - 0.72)) - 0.065;
+    \\            res = (heart < vessel) ? float2(heart, 5.0) : float2(vessel, 6.0);
+    \\        } else {
+    \\            float pulse = 0.06 * sin(p.z * 2.5 - t * 4.5);
+    \\            float tubeOuter = abs(length(p.xy) - (0.95 + pulse)) - 0.14;
+    \\            float tube = max(tubeOuter, p.y - 0.15);
+    \\            float plaque = length((p - float3(0.0, -0.62, 0.0)) * float3(0.85, 1.5, 0.55)) - 0.42;
+    \\            res = (tube < plaque) ? float2(tube, 5.0) : float2(plaque, 6.0);
+    \\            float zFlow = frac(p.z * 0.45 - t * 0.55) * 2.2 - 1.1;
+    \\            float3 rbcP = float3(p.x - 0.22 * sin(t + p.z), p.y + 0.08, zFlow);
+    \\            float rbc = length(float3(rbcP.x, rbcP.y * 2.1, rbcP.z)) - 0.19;
+    \\            if (rbc < res.x) res = float2(rbc, 8.0);
+    \\            float stentR = 0.62 + 0.18 * saturate(sin(t * 0.7) * 0.5 + 0.5);
+    \\            float ang = atan2(p.y, p.x);
+    \\            float meshPat = abs(sin(ang * 6.0 + p.z * 8.0)) * abs(sin(ang * 6.0 - p.z * 8.0));
+    \\            float stent = max(abs(length(p.xy) - stentR) - 0.025, max(abs(p.z) - 0.85, meshPat - 0.18));
+    \\            if (stent < res.x) res = float2(stent, 9.0);
+    \\        }
     \\    }
     \\    return res;
     \\}
@@ -146,8 +173,14 @@ const Space3DShader = if (!is_wasm) gooey.Shader(.{
     \\            col = lerp(float3(0.22, 0.28, 0.42), float3(0.55, 0.80, 1.0), diff) + float3(1.0, 0.82, 0.38) * fres * 0.35;
     \\        } else if (mat < 5.5) {
     \\            col = float3(0.78, 0.16, 0.24) * (0.35 + 0.75 * diff) + float3(1.0, 0.45, 0.55) * fres * 0.7;
+    \\        } else if (mat < 6.5) {
+    \\            col = float3(0.96, 0.78, 0.22) * (0.45 + 0.65 * diff) + float3(1.0, 0.92, 0.55) * fres * 0.6;
+    \\        } else if (mat < 7.5) {
+    \\            col = float3(0.14, 0.48, 0.72) * (0.25 + 0.5 * diff) + float3(0.45, 0.88, 1.0) * fres * 1.1;
+    \\        } else if (mat < 8.5) {
+    \\            col = float3(0.88, 0.09, 0.14) * (0.3 + 0.8 * diff) + float3(1.0, 0.55, 0.55) * fres * 0.8;
     \\        } else {
-    \\            col = float3(1.0, 0.85, 0.35) * (0.5 + 0.6 * diff) + float3(1.0, 0.95, 0.7) * fres;
+    \\            col = float3(0.82, 0.90, 0.98) * (0.5 + 0.7 * diff) + float3(1.0, 1.0, 1.0) * fres * 0.9;
     \\        }
     \\        float fog = 1.0 - exp(-max(d - 4.0, 0.0) * 0.08);
     \\        col = lerp(col, bg, fog * 0.55);
@@ -573,7 +606,7 @@ const BottomTimeline = struct {
                 Button{ .label = "60s", .size = .small, .variant = .secondary, .on_click = cx.on(State.seekTo, .{ .arg = @as(i32, 600) }) },
             }),
             ui.box(.{ .style = .{
-                .width = .{ .fixed = @max(24.0, prog * 1280.0) },
+                .width = .{ .fixed = @max(24.0, prog * 900.0) },
                 .height = .{ .fixed = 14 },
                 .corner_radius = .all(6),
                 .fill = gooey.shaders.linearGradient(.{

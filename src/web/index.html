@@ -40,6 +40,7 @@
       }
       #canvas3d {
         position: fixed;
+        inset: auto;
         z-index: 4;
         display: none;
         border-radius: 10px;
@@ -52,10 +53,10 @@
       }
       #toast {
         position: fixed;
-        top: 86px;
+        top: 112px;
         left: 50%;
         transform: translateX(-50%);
-        z-index: 10;
+        z-index: 12;
         background: rgba(20, 24, 34, 0.92);
         color: #e0fab0;
         padding: 8px 16px;
@@ -66,8 +67,46 @@
         pointer-events: none;
         border: 1px solid rgba(224, 250, 176, 0.35);
       }
+      #ytProjectBar {
+        position: fixed;
+        top: 66px;
+        left: 342px;
+        z-index: 11;
+        box-sizing: border-box;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 8px;
+        border-radius: 10px;
+        background: rgba(24, 25, 38, 0.94);
+        border: 1px solid rgba(137, 220, 235, 0.32);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+      }
+      .yt-btn {
+        background: #24273a;
+        color: #cad3f5;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 7px;
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 700;
+        font-family: "Freesentation8", system-ui, sans-serif;
+        white-space: nowrap;
+        flex-shrink: 0;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+      .yt-btn:hover { background: #363a4f; color: #ffffff; }
+      .yt-btn.active {
+        background: #89dceb;
+        color: #181926;
+        border-color: #89dceb;
+      }
       #midiCanvas {
         position: fixed;
+        top: auto;
         left: 12px;
         right: 12px;
         bottom: 12px;
@@ -139,7 +178,7 @@
         align-items: center;
         gap: 16px;
       }
-      canvas {
+      #canvas {
         position: fixed;
         inset: 0;
         z-index: 2;
@@ -166,6 +205,12 @@
     <canvas id="canvas3d"></canvas>
     <div id="subEditor"></div>
     <canvas id="midiCanvas"></canvas>
+    <div id="ytProjectBar">
+      <button id="btnProjShorts" class="yt-btn active">쇼츠</button>
+      <button id="btnProjYtSbs" class="yt-btn">🎬 좌우 1:1 (245s)</button>
+      <button id="btnProjYtOurs" class="yt-btn">🫀 3D 리버스 (245s)</button>
+      <button id="btnProjYt3d" class="yt-btn">🌐 WebGPU 3D</button>
+    </div>
     <div id="toast"></div>
     <input id="logoFileInput" type="file" accept="image/png,image/webp" style="display:none" />
     <input id="videoFileInput" type="file" accept="video/mp4,video/quicktime,video/*" style="display:none" />
@@ -255,29 +300,50 @@
         const vh = window.innerHeight;
         const leftArea = 12 + 320 + 10;
         const rightArea = 12 + 330 + 10;
-        const topArea = 12 + 44 + 10;
         const botArea = 12 + 132 + 10;
-        const stageW = Math.max(120, vw - leftArea - rightArea);
-        const stageH = Math.max(160, vh - topArea - botArea);
-        const h = Math.floor(Math.min(stageH - 8, (stageW - 8) * 16 / 9));
-        const w = Math.floor(h * 9 / 16);
+        const stageW = Math.max(180, vw - leftArea - rightArea);
+
+        const ytBar = document.getElementById("ytProjectBar");
+        let barH = 38;
+        if (ytBar) {
+          ytBar.style.left = `${leftArea}px`;
+          ytBar.style.top = "66px";
+          ytBar.style.width = `${stageW}px`;
+          barH = ytBar.offsetHeight || 38;
+        }
+
+        const stageTop = 66 + barH + 8;
+        const stageH = Math.max(140, vh - stageTop - botArea);
+        if (toast) toast.style.top = `${stageTop + 10}px`;
+
+        let w, h;
+        if (currentAspectMode === 1) {
+          w = Math.floor(Math.min(stageW - 8, (stageH - 8) * 16 / 9));
+          h = Math.floor(w * 9 / 16);
+        } else {
+          h = Math.floor(Math.min(stageH - 8, (stageW - 8) * 16 / 9));
+          w = Math.floor(h * 9 / 16);
+        }
         const left = `${Math.round(leftArea + (stageW - w) / 2)}px`;
-        const top = `${Math.round(topArea + (stageH - h) / 2)}px`;
+        const top = `${Math.round(stageTop + (stageH - h) / 2)}px`;
         for (const el of [bgVideo, liveFrame]) {
           el.style.width = `${w}px`;
           el.style.height = `${h}px`;
           el.style.left = left;
           el.style.top = top;
+          el.style.objectFit = currentAspectMode === 1 ? "contain" : "cover";
         }
         const c3d = document.getElementById("canvas3d");
         if (c3d) {
           c3d.style.left = `${leftArea}px`;
-          c3d.style.top = `${topArea}px`;
+          c3d.style.top = `${stageTop}px`;
           c3d.style.width = `${stageW}px`;
           c3d.style.height = `${stageH}px`;
         }
       }
       window.addEventListener("resize", positionVideo);
+      window.addEventListener("load", positionVideo);
+      requestAnimationFrame(positionVideo);
       positionVideo();
 
 
@@ -1817,11 +1883,45 @@ fn mapScene(p: vec3<f32>, sid: f32, t: f32) -> vec2<f32> {
     let bh = 0.35 + h0 * 1.15;
     let bld = sdBox3(vec3<f32>(cl.x, p.y - (bh * 0.5 - 0.6), cl.y), vec3<f32>(0.26, bh * 0.5, 0.26));
     if (bld < res.x) { res = vec2<f32>(bld, 4.0); }
+  } else if (sid < 2.5) {
+    // Mode 0/Intro: Dark minimal title pedestal
+    let fl = p.y + 1.1;
+    let orb = length(p) - (0.35 + 0.03 * sin(t * 2.5));
+    res = select(vec2<f32>(orb, 3.0), vec2<f32>(fl, 1.0), fl < orb);
+  } else if (sid < 3.5) {
+    // Mode 1: FullBody X-Ray torso silhouette + glowing heart anchor
+    let torso = length(vec3<f32>(p.x * 1.15, (p.y + 0.05) * 0.65, p.z * 1.6)) - 0.88;
+    let ribs = abs(sin(p.y * 14.0)) * 0.03;
+    let body = torso + ribs;
+    let beat = 1.0 + 0.08 * pow(max(0.0, sin(t * 6.2)), 4.0);
+    let heart = length((p - vec3<f32>(0.12, 0.14, 0.16)) / beat) - 0.24;
+    res = select(vec2<f32>(heart, 5.0), vec2<f32>(body, 7.0), body < heart);
+  } else if (sid < 4.5) {
+    // Mode 2: 45-deg Heart Closeup + beating chambers + coronary artery ribbon
+    let beat = 1.0 + 0.07 * pow(max(0.0, sin(t * 6.5)), 4.0);
+    let hp = p / beat;
+    let h1 = length(hp * vec3<f32>(1.05, 0.92, 1.15) - vec3<f32>(0.0, 0.05, 0.0)) - 0.78;
+    let h2 = length(hp - vec3<f32>(-0.22, -0.45, 0.08)) - 0.52;
+    let heart = min(h1, h2);
+    let vessel = length(vec2<f32>(hp.x - 0.18 * sin(hp.y * 3.5), hp.z - 0.72)) - 0.065;
+    res = select(vec2<f32>(vessel, 6.0), vec2<f32>(heart, 5.0), heart < vessel);
   } else {
-    let pulse = 0.08 * sin(p.z * 3.0 - t * 4.5);
-    let tube = abs(length(p.xy) - (0.95 + pulse)) - 0.14;
-    let core = length(p - vec3<f32>(sin(t) * 0.2, cos(t * 1.3) * 0.15, 0.0)) - 0.28;
-    res = select(vec2<f32>(core, 6.0), vec2<f32>(tube, 5.0), tube < core);
+    // Mode 3: Artery Cutaway + Cholesterol Plaque + Flowing RBCs + Diamond Stent Mesh
+    let pulse = 0.06 * sin(p.z * 2.5 - t * 4.5);
+    let tubeOuter = abs(length(p.xy) - (0.95 + pulse)) - 0.14;
+    let cutPlane = p.y - 0.15;
+    let tube = max(tubeOuter, cutPlane);
+    let plaque = length((p - vec3<f32>(0.0, -0.62, 0.0)) * vec3<f32>(0.85, 1.5, 0.55)) - 0.42;
+    res = select(vec2<f32>(plaque, 6.0), vec2<f32>(tube, 5.0), tube < plaque);
+    let zFlow = fract(p.z * 0.45 - t * 0.55) * 2.2 - 1.1;
+    let rbcP = vec3<f32>(p.x - 0.22 * sin(t + p.z), p.y + 0.08, zFlow);
+    let rbc = length(vec3<f32>(rbcP.x, rbcP.y * 2.1, rbcP.z)) - 0.19;
+    if (rbc < res.x) { res = vec2<f32>(rbc, 8.0); }
+    let stentR = 0.62 + 0.18 * clamp(sin(t * 0.7) * 0.5 + 0.5, 0.0, 1.0);
+    let ang = atan2(p.y, p.x);
+    let meshPat = abs(sin(ang * 6.0 + p.z * 8.0)) * abs(sin(ang * 6.0 - p.z * 8.0));
+    let stent = max(abs(length(p.xy) - stentR) - 0.025, max(abs(p.z) - 0.85, meshPat - 0.18));
+    if (stent < res.x) { res = vec2<f32>(stent, 9.0); }
   }
   return res;
 }
@@ -1885,8 +1985,14 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
       col = mix(vec3<f32>(0.22, 0.28, 0.42), vec3<f32>(0.55, 0.80, 1.0), diff * (1.0 - night * 0.5)) + vec3<f32>(1.0, 0.82, 0.38) * fres * (0.35 + night * 0.6);
     } else if (mat < 5.5) {
       col = vec3<f32>(0.78, 0.16, 0.24) * (0.35 + 0.75 * diff) + vec3<f32>(1.0, 0.45, 0.55) * fres * 0.7;
+    } else if (mat < 6.5) {
+      col = vec3<f32>(0.96, 0.78, 0.22) * (0.45 + 0.65 * diff) + vec3<f32>(1.0, 0.92, 0.55) * fres * 0.6;
+    } else if (mat < 7.5) {
+      col = vec3<f32>(0.14, 0.48, 0.72) * (0.25 + 0.5 * diff) + vec3<f32>(0.45, 0.88, 1.0) * fres * 1.1;
+    } else if (mat < 8.5) {
+      col = vec3<f32>(0.88, 0.09, 0.14) * (0.3 + 0.8 * diff) + vec3<f32>(1.0, 0.55, 0.55) * fres * 0.8;
     } else {
-      col = vec3<f32>(1.0, 0.85, 0.35) * (0.5 + 0.6 * diff) + vec3<f32>(1.0, 0.95, 0.7) * fres;
+      col = vec3<f32>(0.82, 0.90, 0.98) * (0.5 + 0.7 * diff) + vec3<f32>(1.0, 1.0, 1.0) * fres * 0.9;
     }
     let fog = 1.0 - exp(-max(d - 4.0, 0.0) * 0.08);
     col = mix(col, bg, fog * 0.55);
@@ -1981,12 +2087,18 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
               }
             }
 
-            const dur = (compData && compData.duration) || bgVideo.duration || 63.1;
+            const dur = ytState.active ? 245.0 : ((compData && compData.duration) || bgVideo.duration || 63.1);
             const curT = !bgVideo.paused && latestMediaTime >= 0 ? latestMediaTime : (bgVideo.currentTime || 0);
+            let effectiveScene = space3d.sceneMode;
+            if (space3d.sceneMode >= 2) {
+              const curShot = ytState.active ? getYtShotAt(curT) : null;
+              const shotMode = curShot ? (curShot.metadata?.mode ?? 3) : 3;
+              effectiveScene = 2.0 + shotMode;
+            }
             uData[0] = space3d.yaw;
             uData[1] = space3d.pitch;
             uData[2] = space3d.dist;
-            uData[3] = space3d.sceneMode;
+            uData[3] = effectiveScene;
             uData[4] = curT;
             uData[5] = w / h;
             uData[6] = hasTex;
@@ -2182,6 +2294,152 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
         return subs.sort((a, b) => Math.abs((a.start + a.duration / 2) - t) - Math.abs((b.start + b.duration / 2) - t))[0] || null;
       }
 
+      const ytState = {
+        active: false,
+        subMode: "shorts",
+        shots: [],
+        manifest: null,
+      };
+      function getYtShotAt(t) {
+        for (const s of ytState.shots) {
+          const st = s.source_range?.start_time || 0;
+          const du = s.source_range?.duration || 1;
+          if (t >= st && t < st + du) return s;
+        }
+        return ytState.shots[ytState.shots.length - 1] || null;
+      }
+      async function loadYtReverseData() {
+        if (ytState.shots.length > 0) return;
+        try {
+          const [rOtio, rMan] = await Promise.all([
+            fetch("./yt_reverse.otio.json"),
+            fetch("./yt_manifest.json"),
+          ]);
+          const otio = await rOtio.json();
+          ytState.shots = otio?.tracks?.children?.[0]?.children || [];
+          ytState.manifest = await rMan.json();
+        } catch (e) {
+          showToast("유튜브 모방 OTIO 로드 실패: " + e, 3000);
+        }
+      }
+      function renderYtShotEditor() {
+        const box = document.getElementById("subEditor");
+        if (!box) return;
+        box.innerHTML = "";
+        const hdr = document.createElement("div");
+        hdr.style.cssText = "font-size:13px;font-weight:800;color:#89dceb;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,0.12);";
+        hdr.textContent = `유튜브 3D 모방 (zEzDcElrYgs · 245s · ${ytState.shots.length}샷)`;
+        box.appendChild(hdr);
+
+        if (ytState.manifest && ytState.manifest.assets) {
+          const mCard = document.createElement("div");
+          mCard.className = "sub-card";
+          mCard.innerHTML = `<div class="sub-head"><span style="color:#a6e3a1;font-weight:800;">3D 에셋 매니페스트 (${ytState.manifest.assets.length})</span><span>NIH/SDF</span></div>` +
+            `<div style="font-size:11px;color:#cad3f5;line-height:1.4;">` +
+            ytState.manifest.assets.map((a) => `• ${a.tag} (${a.tier})`).join("<br/>") +
+            `</div>`;
+          box.appendChild(mCard);
+        }
+
+        const modeCols = ["#939ab7", "#89dceb", "#f38ba8", "#eed49f"];
+        const modeLbls = ["Intro", "FullBody X-Ray", "Heart 45°", "Artery Cutaway"];
+        ytState.shots.forEach((s) => {
+          const st = s.source_range?.start_time || 0;
+          const du = s.source_range?.duration || 1;
+          const md = s.metadata?.mode ?? 0;
+          const card = document.createElement("div");
+          card.className = "sub-card";
+          card.style.cursor = "pointer";
+          card.style.borderLeft = `3px solid ${modeCols[md] || "#89dceb"}`;
+          card.innerHTML = `
+            <div class="sub-head">
+              <span style="color:${modeCols[md] || "#89dceb"};font-weight:800;">${s.name}</span>
+              <span>${st.toFixed(1)}s (${du.toFixed(1)}s)</span>
+            </div>
+            <div style="font-size:11px;color:#a5adcb;">${modeLbls[md] || ""} · ${s.metadata?.camera_motion || "Static"} · ${s.metadata?.transition || "Cut"}</div>
+          `;
+          card.addEventListener("click", () => {
+            liveFrame.style.display = "none";
+            latestMediaTime = st + 0.1;
+            bgVideo.currentTime = st + 0.1;
+            showToast(`${s.name} (${st.toFixed(1)}s · ${modeLbls[md]})`, 1600);
+          });
+          box.appendChild(card);
+        });
+      }
+      async function switchProjectMode(mode) {
+        ytState.subMode = mode;
+        const btns = {
+          shorts: document.getElementById("btnProjShorts"),
+          yt_sbs: document.getElementById("btnProjYtSbs"),
+          yt_ours: document.getElementById("btnProjYtOurs"),
+          yt_3d: document.getElementById("btnProjYt3d"),
+        };
+        for (const [k, b] of Object.entries(btns)) {
+          if (b) b.classList.toggle("active", k === mode);
+        }
+        const c3d = document.getElementById("canvas3d");
+        if (mode === "shorts") {
+          ytState.active = false;
+          currentAspectMode = 0;
+          space3d.viewMode = 0;
+          if (c3d) c3d.style.display = "none";
+          bgVideo.style.visibility = "visible";
+          bgVideo.src = "./img9913_final.mp4";
+          bgVideo.load();
+          bgVideo.currentTime = 1.5;
+          positionVideo();
+          loadCompData();
+          showToast("쇼츠 편집 모드 (IMG_9913)", 1600);
+          return;
+        }
+        await loadYtReverseData();
+        ytState.active = true;
+        currentAspectMode = 1;
+        positionVideo();
+        renderYtShotEditor();
+        liveFrame.style.display = "none";
+        if (mode === "yt_sbs") {
+          space3d.viewMode = 0;
+          if (c3d) c3d.style.display = "none";
+          bgVideo.style.visibility = "visible";
+          if (!bgVideo.src.endsWith("yt_sbs_245s.mp4")) {
+            bgVideo.src = "./yt_sbs_245s.mp4";
+            bgVideo.load();
+          }
+          bgVideo.currentTime = 50.0;
+          latestMediaTime = 50.0;
+          showToast("유튜브 모방: 좌우 1:1 비교 (245s · zEzDcElrYgs)", 2200);
+        } else if (mode === "yt_ours") {
+          space3d.viewMode = 0;
+          if (c3d) c3d.style.display = "none";
+          bgVideo.style.visibility = "visible";
+          if (!bgVideo.src.endsWith("yt_ours_245s.mp4")) {
+            bgVideo.src = "./yt_ours_245s.mp4";
+            bgVideo.load();
+          }
+          bgVideo.currentTime = 50.0;
+          latestMediaTime = 50.0;
+          showToast("유튜브 모방: 우리 3D 리버스 단독 (245s)", 2200);
+        } else if (mode === "yt_3d") {
+          space3d.viewMode = 1;
+          space3d.sceneMode = 2;
+          if (c3d) c3d.style.display = "block";
+          bgVideo.style.visibility = "hidden";
+          if (!bgVideo.src.endsWith("yt_sbs_245s.mp4") && !bgVideo.src.endsWith("yt_ours_245s.mp4")) {
+            bgVideo.src = "./yt_sbs_245s.mp4";
+            bgVideo.load();
+          }
+          bgVideo.currentTime = 50.0;
+          latestMediaTime = 50.0;
+          showToast("WebGPU 3D 동맥·심장 라이브 (드래그 오빗 · 휠 줌 · 타임라인 연동)", 2500);
+        }
+      }
+      document.getElementById("btnProjShorts")?.addEventListener("click", () => switchProjectMode("shorts"));
+      document.getElementById("btnProjYtSbs")?.addEventListener("click", () => switchProjectMode("yt_sbs"));
+      document.getElementById("btnProjYtOurs")?.addEventListener("click", () => switchProjectMode("yt_ours"));
+      document.getElementById("btnProjYt3d")?.addEventListener("click", () => switchProjectMode("yt_3d"));
+
       function initMidiTimeline() {
         const mc = document.getElementById("midiCanvas");
         const mctx = mc.getContext("2d");
@@ -2195,7 +2453,7 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
         loadCompData();
         function xToSec(clientX) {
           const rect = mc.getBoundingClientRect();
-          const dur = (compData && compData.duration) || bgVideo.duration || 63.1;
+          const dur = ytState.active ? 245.0 : ((compData && compData.duration) || bgVideo.duration || 63.1);
           const frac = Math.max(0, Math.min(1, (clientX - rect.left - LABEL_W) / Math.max(1, rect.width - LABEL_W - 12)));
           return frac * dur;
         }
@@ -2274,7 +2532,7 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
           mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           mctx.clearRect(0, 0, w, h);
 
-          const dur = (compData && compData.duration) || bgVideo.duration || 63.1;
+          const dur = ytState.active ? 245.0 : ((compData && compData.duration) || bgVideo.duration || 63.1);
           const trackW = Math.max(100, w - LABEL_W - 12);
           const secToX = (s) => LABEL_W + (s / dur) * trackW;
 
@@ -2283,7 +2541,8 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
           mctx.fillRect(0, 0, w, 24);
           mctx.fillStyle = "#939ab7";
           mctx.font = '700 11px "Freesentation8", sans-serif';
-          for (let s = 0; s <= dur; s += 5) {
+          const tickStep = ytState.active ? 20 : 5;
+          for (let s = 0; s <= dur; s += tickStep) {
             const x = secToX(s);
             mctx.fillStyle = "rgba(255,255,255,0.08)";
             mctx.fillRect(x, 24, 1, h - 24);
@@ -2291,7 +2550,11 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
             mctx.fillText(`${s}s`, x + 3, 16);
           }
 
-          const rows = [
+          const rows = ytState.active ? [
+            { y: 30, h: 32, lbl: "CH1 SHOT", col: "#eed49f" },
+            { y: 66, h: 30, lbl: "CH2 CAM", col: "#a6e3a1" },
+            { y: 100, h: 28, lbl: "CH3 3D", col: "#89dceb" },
+          ] : [
             { y: 30, h: 38, lbl: "CH1 SUB", col: "#ffd966" },
             { y: 74, h: 38, lbl: "CH2 CHP", col: "#a6e3a1" },
             { y: 118, h: 38, lbl: "CH3 3D/FX", col: "#89dceb" },
@@ -2301,10 +2564,38 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
             mctx.fillRect(LABEL_W, r.y, trackW, r.h);
             mctx.fillStyle = r.col;
             mctx.font = '700 12px "Freesentation8", sans-serif';
-            mctx.fillText(r.lbl, 12, r.y + 23);
+            mctx.fillText(r.lbl, 12, r.y + Math.floor(r.h * 0.65));
           }
 
-          if (compData && compData.clips) {
+          if (ytState.active && ytState.shots.length > 0) {
+            const modeCols = ["rgba(147,154,183,0.75)", "rgba(137,220,235,0.82)", "rgba(243,139,168,0.82)", "rgba(238,212,159,0.85)"];
+            for (const s of ytState.shots) {
+              const st = s.source_range?.start_time || 0;
+              const du = s.source_range?.duration || 1;
+              const md = s.metadata?.mode ?? 0;
+              const x0 = secToX(st);
+              const bw = Math.max(4, secToX(st + du) - x0 - 1.5);
+              mctx.fillStyle = modeCols[md] || modeCols[0];
+              mctx.fillRect(x0, 32, bw, 28);
+              if (bw > 34) {
+                mctx.fillStyle = "#181926";
+                mctx.font = '700 10px "Freesentation8", sans-serif';
+                mctx.fillText(s.name.slice(0, Math.floor(bw / 7)), x0 + 3, 50);
+              }
+              const cam = s.metadata?.camera_motion || "Static";
+              mctx.fillStyle = cam === "Push-in" ? "rgba(166,227,161,0.78)" : cam === "Pull-out" ? "rgba(203,166,247,0.78)" : "rgba(166,227,161,0.22)";
+              mctx.fillRect(x0, 68, bw, 26);
+              if (bw > 36 && cam !== "Static") {
+                mctx.fillStyle = "#181926";
+                mctx.fillText(cam, x0 + 3, 85);
+              }
+            }
+            mctx.fillStyle = "rgba(137,220,235,0.28)";
+            mctx.fillRect(LABEL_W, 102, trackW, 24);
+            mctx.fillStyle = "#e0f7ff";
+            mctx.font = '700 10px "Freesentation8", sans-serif';
+            mctx.fillText("NIH 3D GLB (body_skin · heart · vasculature · liver · kidney) + Procedural 3D Stent SDF", LABEL_W + 8, 118);
+          } else if (compData && compData.clips) {
             // CH3 Poster
             const px0 = secToX(0), px1 = secToX(2.95);
             mctx.fillStyle = "rgba(137,220,235,0.35)";
@@ -2359,7 +2650,13 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
         requestAnimationFrame(drawMidi);
       }
 
-      init().catch((err) => {
+      init().then(() => {
+        positionVideo();
+        const urlMode = new URLSearchParams(location.search).get("mode");
+        if (urlMode && ["shorts", "yt_sbs", "yt_ours", "yt_3d"].includes(urlMode)) {
+          switchProjectMode(urlMode);
+        }
+      }).catch((err) => {
         console.error(err);
       });
     </script>
