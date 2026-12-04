@@ -1,0 +1,578 @@
+{
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "duration": 63.1,
+  "shadow_px": 20,
+  "shadow_alpha": 0.64,
+  "grain": 0,
+  "depth_fx": 1,
+  "bg_line1": "겨울철",
+  "bg_line2": "보강",
+  "bg_line3": "종결!",
+  "bg_size": 190,
+  "clips": [
+    {
+      "kind": "topbar",
+      "start": 2.95,
+      "duration": 55.2,
+      "enter_sec": 0.55,
+      "exit_sec": 0.5,
+      "ease": "cubic_out",
+      "y": 198,
+      "align": "center",
+      "sub": "베가베리 러닝팀 중급자편 · 마라톤반",
+      "text": "겨울철 러닝 보강운동 종결",
+      "size": 84,
+      "sub_size": 46,
+      "fg": [
+        0.985,
+        0.975,
+        0.955,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 0.36,
+      "duration": 2.6,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "자, 이분들은 무슨 운동을",
+      "hl": "하고 계시는 걸까요?",
+      "fg": [
+        1,
+        0.88,
+        0.42,
+        1
+      ],
+      "accent": [
+        1,
+        0.76,
+        0.28,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 3.7,
+      "duration": 1.74,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "코치님, 무슨 운동을",
+      "sub": "하고 계십니까?",
+      "fg": [
+        1,
+        0.88,
+        0.42,
+        1
+      ],
+      "accent": [
+        1,
+        0.76,
+        0.28,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 5.48,
+      "duration": 3.64,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "오늘은 오르막 운동을 통해",
+      "hl": "근력과 순발력,",
+      "fg": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "bio",
+      "start": 5.48,
+      "duration": 2.42,
+      "enter_sec": 0.28,
+      "exit_sec": 0.55,
+      "ease": "cubic_out",
+      "y": 1120,
+      "align": "center",
+      "size": 34,
+      "sub_size": 42,
+      "text": "베가베리 러닝팀",
+      "sub": "김다정 코치",
+      "fg": [
+        0.94,
+        0.95,
+        0.97,
+        0.92
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 9.16,
+      "duration": 3.8,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "발목을 잘 쓰기 위한",
+      "hl": "보강 동작을 하고 있습니다",
+      "fg": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 13,
+      "duration": 2.08,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "이 운동을 하면",
+      "hl": "어떤 점이 좋아지나요?",
+      "fg": [
+        1,
+        0.88,
+        0.42,
+        1
+      ],
+      "accent": [
+        1,
+        0.76,
+        0.28,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 15.12,
+      "duration": 2.24,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "발을 잘 쓰지 못하셨던 분들,",
+      "fg": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 17.4,
+      "duration": 2.32,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "발목으로 미는 법을",
+      "sub": "모르셨던 분들이",
+      "fg": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 19.76,
+      "duration": 2.36,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "조금이라도 이해하고",
+      "hl": "접근하기 쉽게",
+      "fg": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 22.16,
+      "duration": 2.8,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "이런 보강 운동을",
+      "sub": "진행하고 있고요",
+      "fg": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 25,
+      "duration": 2.2,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "발목 힘이 약했던 분들이",
+      "hl": "더 강하게 밀어낼 수 있게",
+      "fg": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 27.24,
+      "duration": 2.16,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "만들어 주는 보강 동작을",
+      "sub": "오늘 하고 있습니다",
+      "fg": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 29.44,
+      "duration": 1.36,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "오늘 훈련도 힘들게",
+      "hl": "부탁드려요!",
+      "fg": [
+        1,
+        0.88,
+        0.42,
+        1
+      ],
+      "accent": [
+        1,
+        0.76,
+        0.28,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 30.84,
+      "duration": 0.6,
+      "enter_sec": 0.12,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "네!",
+      "fg": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "quote",
+      "start": 31.8,
+      "duration": 5,
+      "enter_sec": 0.3,
+      "exit_sec": 0.25,
+      "y": 28,
+      "align": "left",
+      "size": 56,
+      "sub_size": 36,
+      "text": "① 언덕 모둠 점프",
+      "sub": "발목 활성화 및 탄성 활용",
+      "fg": [
+        0.985,
+        0.975,
+        0.955,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 31.88,
+      "duration": 2.4,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "코치님이 시범 보여주시는데",
+      "hl": "날아다녀요!",
+      "fg": [
+        1,
+        0.88,
+        0.42,
+        1
+      ],
+      "accent": [
+        1,
+        0.76,
+        0.28,
+        1
+      ]
+    },
+    {
+      "kind": "quote",
+      "start": 37,
+      "duration": 4.8,
+      "enter_sec": 0.3,
+      "exit_sec": 0.25,
+      "y": 28,
+      "align": "left",
+      "size": 56,
+      "sub_size": 36,
+      "text": "② 언덕 점프 스쿼트",
+      "sub": "발목 · 엉덩이 근육 협응력 강화",
+      "fg": [
+        0.985,
+        0.975,
+        0.955,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "quote",
+      "start": 42,
+      "duration": 7.5,
+      "enter_sec": 0.3,
+      "exit_sec": 0.25,
+      "y": 28,
+      "align": "left",
+      "size": 54,
+      "sub_size": 34,
+      "text": "③ 언덕 3스텝 하이니 드릴",
+      "sub": "빠른 피치 · 니 드라이브 · 러닝 리듬",
+      "fg": [
+        0.985,
+        0.975,
+        0.955,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 46.68,
+      "duration": 2.7,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "회원님이 제일",
+      "hl": "열심히 하시네요!",
+      "fg": [
+        1,
+        0.88,
+        0.42,
+        1
+      ],
+      "accent": [
+        1,
+        0.76,
+        0.28,
+        1
+      ]
+    },
+    {
+      "kind": "quote",
+      "start": 49.8,
+      "duration": 5.6,
+      "enter_sec": 0.3,
+      "exit_sec": 0.25,
+      "y": 28,
+      "align": "left",
+      "size": 52,
+      "sub_size": 34,
+      "text": "④ 싱글 레그 홉 & 스위치",
+      "sub": "발목 반응성 · 한 발 지지 안정성",
+      "fg": [
+        0.985,
+        0.975,
+        0.955,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    },
+    {
+      "kind": "subtitle",
+      "start": 55.68,
+      "duration": 2.52,
+      "enter_sec": 0.16,
+      "ease": "cubic_out",
+      "slide_y": 8,
+      "y": 1120,
+      "size": 60,
+      "text": "겨울철 보강 운동",
+      "hl": "너무 중요한데요",
+      "fg": [
+        1,
+        0.88,
+        0.42,
+        1
+      ],
+      "accent": [
+        1,
+        0.76,
+        0.28,
+        1
+      ]
+    },
+    {
+      "kind": "cta",
+      "start": 58.3,
+      "duration": 4.8,
+      "enter_sec": 0.45,
+      "exit_sec": 0.25,
+      "ease": "cubic_out",
+      "slide_y": 16,
+      "y": 395,
+      "align": "center",
+      "text": "부상 없이",
+      "hl": "건강하게 달리는 법",
+      "sub": "프로필 링크를 확인해 주세요",
+      "size": 104,
+      "sub_size": 50,
+      "fg": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "accent": [
+        0.88,
+        0.98,
+        0.68,
+        1
+      ]
+    }
+  ]
+}

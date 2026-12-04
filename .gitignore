@@ -1,0 +1,15 @@
+bin/*.exe
+models/
+kit-1202/
+out/
+.dl_tmp/
+web_studio/*.wasm
+web_studio/*.ttf
+web_studio/*.mp4
+web_studio/*.bmp
+*.mp4
+*.mov
+*.wav
+*.onnx
+*.dll
+*.pdb

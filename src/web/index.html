@@ -1,0 +1,2367 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gooey WebGPU</title>
+    <style>
+      @font-face {
+        font-family: "Freesentation8";
+        src: url("./Freesentation-8ExtraBold.ttf") format("truetype");
+        font-weight: 100 900;
+        font-style: normal;
+        font-display: block;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        background: #181926;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+        overflow: hidden;
+        font-family: system-ui, sans-serif;
+      }
+      #bgVideo, #liveFrame {
+        position: fixed;
+        z-index: 1;
+        object-fit: cover;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        pointer-events: none;
+        background: #0b0c12;
+      }
+      #liveFrame {
+        display: none;
+      }
+      #canvas3d {
+        position: fixed;
+        z-index: 4;
+        display: none;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: #0c0e18;
+        cursor: grab;
+      }
+      #canvas3d:active {
+        cursor: grabbing;
+      }
+      #toast {
+        position: fixed;
+        top: 86px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 10;
+        background: rgba(20, 24, 34, 0.92);
+        color: #e0fab0;
+        padding: 8px 16px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 700;
+        display: none;
+        pointer-events: none;
+        border: 1px solid rgba(224, 250, 176, 0.35);
+      }
+      #midiCanvas {
+        position: fixed;
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+        width: calc(100vw - 24px);
+        height: 132px;
+        z-index: 5;
+        border-radius: 10px;
+        background: #24273a;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        cursor: pointer;
+      }
+      #subEditor {
+        position: fixed;
+        left: 12px;
+        top: 66px;
+        bottom: 154px;
+        width: 320px;
+        z-index: 6;
+        background: #24273a;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 10px;
+        padding: 10px;
+        overflow-y: auto;
+        color: #cad3f5;
+        font-family: "Freesentation8", system-ui, sans-serif;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .sub-card {
+        background: #1e2030;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 8px;
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .sub-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 11px;
+        color: #a5adcb;
+      }
+      .sub-card input {
+        width: 100%;
+        background: #181926;
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 5px;
+        padding: 4px 6px;
+        font-size: 12px;
+        font-family: "Freesentation8", system-ui, sans-serif;
+      }
+      .sub-btn {
+        background: #8aadf4;
+        color: #181926;
+        border: none;
+        border-radius: 5px;
+        padding: 3px 8px;
+        font-size: 11px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      #container {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+      }
+      canvas {
+        position: fixed;
+        inset: 0;
+        z-index: 2;
+        width: 100vw;
+        height: 100vh;
+        background: transparent;
+      }
+
+      #status {
+        color: #888;
+        font-size: 14px;
+      }
+      .error {
+        color: #e74c3c;
+      }
+      .success {
+        color: #2ecc71;
+      }
+    </style>
+  </head>
+  <body>
+    <video id="bgVideo" src="./img9913_final.mp4" playsinline loop preload="auto"></video>
+    <img id="liveFrame" alt="Real Engine Frame" />
+    <canvas id="canvas3d"></canvas>
+    <div id="subEditor"></div>
+    <canvas id="midiCanvas"></canvas>
+    <div id="toast"></div>
+    <input id="logoFileInput" type="file" accept="image/png,image/webp" style="display:none" />
+    <input id="videoFileInput" type="file" accept="video/mp4,video/quicktime,video/*" style="display:none" />
+    <div id="container">
+      <canvas id="canvas" width="800" height="600"></canvas>
+      <input
+        id="hiddenInput"
+        type="text"
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+        spellcheck="false"
+        style="
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 1px;
+          height: 1px;
+          opacity: 0;
+          pointer-events: none;
+        "
+      />
+    </div>
+
+    <script type="module">
+      const canvas = document.getElementById("canvas");
+      const bgVideo = document.getElementById("bgVideo");
+      const liveFrame = document.getElementById("liveFrame");
+      const toast = document.getElementById("toast");
+      const logoFileInput = document.getElementById("logoFileInput");
+      const videoFileInput = document.getElementById("videoFileInput");
+      let currentAspectMode = 0;
+      let latestMediaTime = 1.5;
+
+      logoFileInput.addEventListener("change", async () => {
+        const file = logoFileInput.files?.[0];
+        if (!file) return;
+        bgVideo.pause();
+        showToast("로고 업로드 & 실제 motion_ui.exe 합성 중...");
+        try {
+          const r = await fetch("/api/upload_logo", {
+            method: "POST",
+            headers: { "Content-Type": "image/png", "X-Time": String(bgVideo.currentTime || 1.5) },
+            body: await file.arrayBuffer(),
+          });
+          const d = await r.json();
+          if (d.ok) {
+            liveFrame.src = d.url;
+            liveFrame.style.display = "block";
+            showToast("로고 적용 완료 (실제 엔진 100% 동일)", 2000);
+          } else showToast("로고 오류: " + (d.error || ""), 3500);
+        } catch (e) { showToast("로고 업로드 실패: " + e, 3500); }
+        logoFileInput.value = "";
+      });
+
+      videoFileInput.addEventListener("change", async () => {
+        const file = videoFileInput.files?.[0];
+        if (!file) return;
+        bgVideo.pause();
+        showToast("영상 업로드 → 전사(kit-1202) → AI CLI 분석 → motion_ui.exe 굽는 중...");
+        try {
+          const r = await fetch("/api/ingest_video", {
+            method: "POST",
+            headers: { "Content-Type": "video/mp4", "X-Filename": encodeURIComponent(file.name) },
+            body: await file.arrayBuffer(),
+          });
+          const d = await r.json();
+          if (d.ok) {
+            liveFrame.style.display = "none";
+            bgVideo.src = d.url;
+            bgVideo.load();
+            bgVideo.currentTime = 1.5;
+            showToast(`AI(${d.ai_engine}) 분석 & 실제 굽기 완료!`, 3500);
+          } else showToast("AI 파이프라인 오류: " + (d.error || ""), 4500);
+        } catch (e) { showToast("업로드 실패: " + e, 4000); }
+        videoFileInput.value = "";
+      });
+
+      function showToast(msg, ms = 0) {
+        toast.textContent = msg;
+        toast.style.display = "block";
+        if (ms > 0) setTimeout(() => { toast.style.display = "none"; }, ms);
+      }
+
+      function positionVideo() {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const leftArea = 12 + 320 + 10;
+        const rightArea = 12 + 330 + 10;
+        const topArea = 12 + 44 + 10;
+        const botArea = 12 + 132 + 10;
+        const stageW = Math.max(120, vw - leftArea - rightArea);
+        const stageH = Math.max(160, vh - topArea - botArea);
+        const h = Math.floor(Math.min(stageH - 8, (stageW - 8) * 16 / 9));
+        const w = Math.floor(h * 9 / 16);
+        const left = `${Math.round(leftArea + (stageW - w) / 2)}px`;
+        const top = `${Math.round(topArea + (stageH - h) / 2)}px`;
+        for (const el of [bgVideo, liveFrame]) {
+          el.style.width = `${w}px`;
+          el.style.height = `${h}px`;
+          el.style.left = left;
+          el.style.top = top;
+        }
+        const c3d = document.getElementById("canvas3d");
+        if (c3d) {
+          c3d.style.left = `${leftArea}px`;
+          c3d.style.top = `${topArea}px`;
+          c3d.style.width = `${stageW}px`;
+          c3d.style.height = `${stageH}px`;
+        }
+      }
+      window.addEventListener("resize", positionVideo);
+      positionVideo();
+
+
+      let device, queue, context, format;
+      let wasmInstance;
+
+      const handles = {
+        shaderModules: new Map(),
+        pipelines: new Map(),
+        buffers: new Map(),
+        bindGroups: new Map(),
+        textures: new Map(),
+        samplers: new Map(),
+        layouts: new Map(),
+        nextId: 1,
+      };
+
+      function allocHandle(map, obj) {
+        const id = handles.nextId++;
+        map.set(id, obj);
+        return id;
+      }
+
+      const textDecoder = new TextDecoder();
+
+      function getString(ptr, len) {
+        const memory = wasmInstance.exports.memory;
+        return textDecoder.decode(new Uint8Array(memory.buffer, ptr, len));
+      }
+
+
+      function ringSlot(ringPtr, eventBytes, name) {
+        const header = new Uint32Array(wasmInstance.exports.memory.buffer, ringPtr, 4);
+        const capacity = header[2];
+        if (((header[0] - header[1]) >>> 0) >= capacity) {
+          console.warn(
+            `[Gooey] ${name} ring full (${capacity} events), event dropped. ` +
+              "Raise ResourceLimits.events.queue_count_max.",
+          );
+          return -1;
+        }
+        return header[3] + (header[0] & (capacity - 1)) * eventBytes;
+      }
+
+      function ringCommit(ringPtr) {
+        const header = new Uint32Array(wasmInstance.exports.memory.buffer, ringPtr, 4);
+        header[0] = (header[0] + 1) >>> 0;
+      }
+
+
+      let mouseRingPtr = 0;
+
+      let mouseButtons = 0;
+
+      let lastClickTime = 0;
+      let lastClickX = 0;
+      let lastClickY = 0;
+      let clickCount = 0;
+      const DOUBLE_CLICK_TIME = 400;
+      const DOUBLE_CLICK_RADIUS = 5;
+
+      let currentModifiers = 0;
+
+      let pointerButtons = 0;
+      let lastPointerX = 0;
+      let lastPointerY = 0;
+
+      function cancelPointer() {
+        if (mouseButtons === 0 && pointerButtons === 0) return;
+        mouseButtons = 0;
+        pointerButtons = 0;
+        pushMouseEvent(6, 0, lastPointerX, lastPointerY, 0, currentModifiers);
+      }
+
+      function initMouse() {
+        mouseRingPtr = wasmInstance.exports.getMouseRingPtr();
+        console.log("[Gooey] Mouse initialized, mouseRingPtr:", mouseRingPtr);
+
+        canvas.addEventListener("mousedown", handleMouseDown);
+        canvas.addEventListener("mouseup", handleMouseUp);
+        canvas.addEventListener("mousemove", handleMouseMove);
+        canvas.addEventListener("mouseenter", handleMouseEnter);
+        canvas.addEventListener("mouseleave", handleMouseLeave);
+
+        canvas.addEventListener("pointerdown", (e) => {
+          if (e.pointerType !== "mouse") return;
+          canvas.setPointerCapture(e.pointerId);
+          pointerButtons = e.buttons;
+        });
+        canvas.addEventListener("pointerup", (e) => {
+          if (e.pointerType === "mouse") pointerButtons = e.buttons;
+        });
+        canvas.addEventListener("pointercancel", (e) => {
+          if (e.pointerType === "mouse") cancelPointer();
+        });
+        canvas.addEventListener("lostpointercapture", (e) => {
+          if (e.pointerType === "mouse" && pointerButtons !== 0) cancelPointer();
+        });
+        window.addEventListener("blur", () => {
+          if (mouseButtons !== 0) cancelPointer();
+        });
+
+        canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+        window.addEventListener("keydown", updateModifiers);
+        window.addEventListener("keyup", updateModifiers);
+      }
+
+      function updateModifiers(e) {
+        currentModifiers =
+          (e.shiftKey ? 1 : 0) |
+          (e.ctrlKey ? 2 : 0) |
+          (e.altKey ? 4 : 0) |
+          (e.metaKey ? 8 : 0);
+      }
+
+      function getModifiersFromEvent(e) {
+        return (
+          (e.shiftKey ? 1 : 0) |
+          (e.ctrlKey ? 2 : 0) |
+          (e.altKey ? 4 : 0) |
+          (e.metaKey ? 8 : 0)
+        );
+      }
+
+      function getClickCount(x, y, now) {
+        const timeDelta = now - lastClickTime;
+        const distSq =
+          (x - lastClickX) * (x - lastClickX) +
+          (y - lastClickY) * (y - lastClickY);
+
+        if (
+          timeDelta < DOUBLE_CLICK_TIME &&
+          distSq < DOUBLE_CLICK_RADIUS * DOUBLE_CLICK_RADIUS
+        ) {
+          clickCount = Math.min(clickCount + 1, 3);
+        } else {
+          clickCount = 1;
+        }
+
+        lastClickTime = now;
+        lastClickX = x;
+        lastClickY = y;
+
+        return clickCount;
+      }
+
+      function handleMouseDown(e) {
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+
+        mouseButtons |= 1 << e.button;
+
+        const count = getClickCount(x, y, performance.now());
+        const modifiers = getModifiersFromEvent(e);
+        currentModifiers = modifiers;
+
+        pushMouseEvent(0, e.button, x, y, count, modifiers);
+      }
+
+      function handleMouseUp(e) {
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+
+        mouseButtons &= ~(1 << e.button);
+
+        const modifiers = getModifiersFromEvent(e);
+        currentModifiers = modifiers;
+
+        pushMouseEvent(1, e.button, x, y, clickCount, modifiers);
+      }
+
+      function handleMouseMove(e) {
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+
+        const modifiers = getModifiersFromEvent(e);
+        currentModifiers = modifiers;
+
+        lastPointerX = x;
+        lastPointerY = y;
+
+
+        const eventType = mouseButtons !== 0 ? 3 : 2;
+        const button =
+          mouseButtons & 1
+            ? 0
+            : mouseButtons & 2
+              ? 1
+              : mouseButtons & 4
+                ? 2
+                : 0;
+
+        pushMouseEvent(eventType, button, x, y, 0, modifiers);
+      }
+
+      function handleMouseEnter(e) {
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+
+        const modifiers = getModifiersFromEvent(e);
+
+        pushMouseEvent(4, 0, x, y, 0, modifiers);
+      }
+
+      function handleMouseLeave(e) {
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+
+        mouseButtons = 0;
+
+        const modifiers = getModifiersFromEvent(e);
+
+        pushMouseEvent(5, 0, x, y, 0, modifiers);
+      }
+
+      function pushMouseEvent(
+        eventType,
+        button,
+        posX,
+        posY,
+        clickCount,
+        modifiers,
+      ) {
+        if (!mouseRingPtr) return;
+
+        const mem = wasmInstance.exports.memory.buffer;
+        const eventOffset = ringSlot(mouseRingPtr, 24, "Mouse");
+        if (eventOffset < 0) return;
+
+        const view = new DataView(mem, eventOffset, 24);
+        view.setFloat64(0, posX, true);
+        view.setFloat64(8, posY, true);
+        view.setUint8(16, eventType);
+        view.setUint8(17, button);
+        view.setUint8(18, clickCount);
+        view.setUint8(19, modifiers);
+        view.setUint32(20, 0, true);
+
+        ringCommit(mouseRingPtr);
+      }
+
+
+      let scrollRingPtr = 0;
+
+      function initScroll() {
+        scrollRingPtr = wasmInstance.exports.getScrollRingPtr();
+        console.log(
+          "[Gooey] Scroll initialized, scrollRingPtr:",
+          scrollRingPtr,
+        );
+
+        canvas.addEventListener("wheel", handleWheel, { passive: false });
+      }
+
+      function handleWheel(e) {
+        e.preventDefault();
+
+        if (!scrollRingPtr) return;
+
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+
+        let deltaX = e.deltaX;
+        let deltaY = e.deltaY;
+
+        if (e.deltaMode === 1) {
+          deltaX *= 20;
+          deltaY *= 20;
+        } else if (e.deltaMode === 2) {
+          deltaX *= canvas.clientHeight;
+          deltaY *= canvas.clientHeight;
+        }
+
+        pushScrollEvent(x, y, deltaX, deltaY);
+      }
+
+      function pushScrollEvent(posX, posY, deltaX, deltaY) {
+        const mem = wasmInstance.exports.memory.buffer;
+        const eventOffset = ringSlot(scrollRingPtr, 24, "Scroll");
+        if (eventOffset < 0) return;
+
+        const view = new DataView(mem, eventOffset, 24);
+        view.setFloat64(0, posX, true);
+        view.setFloat64(8, posY, true);
+        view.setFloat32(16, deltaX, true);
+        view.setFloat32(20, deltaY, true);
+
+        ringCommit(scrollRingPtr);
+      }
+
+
+      const KEY_CODE_MAP = {
+        KeyA: 0x00,
+        KeyS: 0x01,
+        KeyD: 0x02,
+        KeyF: 0x03,
+        KeyH: 0x04,
+        KeyG: 0x05,
+        KeyZ: 0x06,
+        KeyX: 0x07,
+        KeyC: 0x08,
+        KeyV: 0x09,
+        KeyB: 0x0b,
+        KeyQ: 0x0c,
+        KeyW: 0x0d,
+        KeyE: 0x0e,
+        KeyR: 0x0f,
+        KeyY: 0x10,
+        KeyT: 0x11,
+        KeyO: 0x1f,
+        KeyU: 0x20,
+        KeyI: 0x22,
+        KeyP: 0x23,
+        KeyL: 0x25,
+        KeyJ: 0x26,
+        KeyK: 0x28,
+        KeyN: 0x2d,
+        KeyM: 0x2e,
+
+        Digit1: 0x12,
+        Digit2: 0x13,
+        Digit3: 0x14,
+        Digit4: 0x15,
+        Digit5: 0x17,
+        Digit6: 0x16,
+        Digit7: 0x1a,
+        Digit8: 0x1c,
+        Digit9: 0x19,
+        Digit0: 0x1d,
+
+        Enter: 0x24,
+        Tab: 0x30,
+        Space: 0x31,
+        Backspace: 0x33,
+        Escape: 0x35,
+        Delete: 0x75,
+
+        MetaLeft: 0x37,
+        MetaRight: 0x36,
+        ShiftLeft: 0x38,
+        ShiftRight: 0x3c,
+        CapsLock: 0x39,
+        AltLeft: 0x3a,
+        AltRight: 0x3d,
+        ControlLeft: 0x3b,
+        ControlRight: 0x3e,
+
+        ArrowLeft: 0x7b,
+        ArrowRight: 0x7c,
+        ArrowDown: 0x7d,
+        ArrowUp: 0x7e,
+
+        Home: 0x73,
+        End: 0x77,
+        PageUp: 0x74,
+        PageDown: 0x79,
+
+        F1: 0x7a,
+        F2: 0x78,
+        F3: 0x63,
+        F4: 0x76,
+        F5: 0x60,
+        F6: 0x61,
+        F7: 0x62,
+        F8: 0x64,
+        F9: 0x65,
+        F10: 0x6d,
+        F11: 0x67,
+        F12: 0x6f,
+      };
+
+      const UNKNOWN_KEY = 0xffff;
+
+      let keyRingPtr = 0;
+      let textBufferPtr = 0;
+
+      function initKeyboard() {
+        keyRingPtr = wasmInstance.exports.getKeyRingPtr();
+        textBufferPtr = wasmInstance.exports.getTextBufferPtr();
+
+        const hiddenInput = document.getElementById("hiddenInput");
+
+        canvas.tabIndex = 0;
+        canvas.style.outline = "none";
+
+        canvas.addEventListener("keydown", (e) => {
+          if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1) {
+            hiddenInput.focus();
+          }
+          handleKeyDown(e);
+        });
+        canvas.addEventListener("keyup", handleKeyUp);
+
+        hiddenInput.addEventListener("input", (e) => {
+          if (e.isComposing) return;
+          if (hiddenInput.value) {
+            appendText(hiddenInput.value);
+            hiddenInput.value = "";
+          }
+        });
+
+        hiddenInput.addEventListener("compositionstart", (e) => {
+          startComposition();
+        });
+
+        hiddenInput.addEventListener("compositionupdate", (e) => {
+          updateCompositionText(e.data || "");
+        });
+
+        hiddenInput.addEventListener("compositionend", (e) => {
+          finishComposition();
+          if (e.data) {
+            appendText(e.data);
+            hiddenInput.value = "";
+          }
+        });
+
+        hiddenInput.addEventListener("paste", (e) => {
+          e.preventDefault();
+          const text = e.clipboardData?.getData("text");
+          if (text) {
+            appendText(text);
+          }
+        });
+
+        hiddenInput.addEventListener("keydown", (e) => {
+          handleKeyDown(e);
+          if (shouldPreventDefault(e)) {
+            e.preventDefault();
+            canvas.focus();
+          }
+        });
+        hiddenInput.addEventListener("keyup", handleKeyUp);
+
+        canvas.addEventListener("focus", () => {
+          setTimeout(() => {
+            if (document.activeElement === canvas) {
+              hiddenInput.focus();
+            }
+          }, 10);
+        });
+
+        canvas.addEventListener("click", () => {
+          hiddenInput.focus();
+        });
+
+        hiddenInput.focus();
+
+        console.log(
+          "[Gooey] Keyboard initialized, keyRingPtr:",
+          keyRingPtr,
+          "textBufferPtr:",
+          textBufferPtr,
+        );
+      }
+
+      function handleKeyDown(e) {
+        if (isImeOwnedKey(e)) return;
+        if (shouldPreventDefault(e)) {
+          e.preventDefault();
+        }
+        pushKeyEvent(0, e);
+        console.log("[Gooey] keydown:", e.code, e.key);
+      }
+
+      function handleKeyUp(e) {
+        if (isImeOwnedKey(e)) return;
+        pushKeyEvent(1, e);
+      }
+
+      function isImeOwnedKey(e) {
+        return e.isComposing || e.keyCode === 229;
+      }
+
+      function handleBeforeInput(e) {
+        if (e.data) {
+          e.preventDefault();
+          appendText(e.data);
+        }
+      }
+
+      function handleCompositionEnd(e) {
+        if (e.data) {
+          appendText(e.data);
+        }
+      }
+
+      function shouldPreventDefault(e) {
+        if (isImeOwnedKey(e)) return false;
+        const dominated = [
+          "Tab",
+          "Enter",
+          "Backspace",
+          "Delete",
+          "Escape",
+          "ArrowLeft",
+          "ArrowRight",
+          "ArrowUp",
+          "ArrowDown",
+          "Home",
+          "End",
+          "PageUp",
+          "PageDown",
+        ];
+
+        if (dominated.includes(e.code)) return true;
+
+        if ((e.metaKey || e.ctrlKey) && e.code === "KeyV") return false;
+
+        if (e.metaKey || e.ctrlKey) return true;
+
+        return false;
+      }
+
+      function pushKeyEvent(eventType, e) {
+        if (!keyRingPtr) return;
+
+        const mem = wasmInstance.exports.memory.buffer;
+        const eventOffset = ringSlot(keyRingPtr, 8, "Key");
+        if (eventOffset < 0) return;
+
+        const bytes = new Uint8Array(mem, eventOffset, 8);
+        const view = new DataView(mem, eventOffset, 8);
+
+        bytes[0] = eventType;
+        view.setUint16(1, KEY_CODE_MAP[e.code] ?? UNKNOWN_KEY, true);
+        bytes[3] = packModifiers(e);
+        bytes[4] = (e.repeat ? 1 : 0) | (e.isComposing ? 2 : 0);
+        bytes[5] = 0;
+        bytes[6] = 0;
+        bytes[7] = 0;
+
+        ringCommit(keyRingPtr);
+      }
+
+      function packModifiers(e) {
+        return (
+          (e.shiftKey ? 1 : 0) |
+          (e.ctrlKey ? 2 : 0) |
+          (e.altKey ? 4 : 0) |
+          (e.metaKey ? 8 : 0)
+        );
+      }
+
+      function utf8PrefixLength(bytes, limit) {
+        if (bytes.length <= limit) return bytes.length;
+        let n = limit;
+        while (n > 0 && (bytes[n] & 0xc0) === 0x80) n--;
+        return n;
+      }
+
+      function appendText(text) {
+        if (!textBufferPtr) return;
+
+        const mem = wasmInstance.exports.memory.buffer;
+        const header = new Uint32Array(mem, textBufferPtr, 3);
+        const capacity = header[1];
+        const dataPtr = new Uint8Array(mem, header[2], capacity);
+
+        const encoded = new TextEncoder().encode(text);
+        const currentLen = header[0];
+        const available = capacity - currentLen;
+
+        const writeLen = utf8PrefixLength(encoded, available);
+        if (writeLen < encoded.length) {
+          console.warn(
+            `[Gooey] Text buffer full, kept ${writeLen} of ${encoded.length} bytes. ` +
+              "Raise ResourceLimits.events.text_bytes_max.",
+          );
+        }
+        dataPtr.set(encoded.subarray(0, writeLen), currentLen);
+        header[0] = currentLen + writeLen;
+      }
+
+      let compositionBufferPtr = null;
+
+      function initComposition() {
+        compositionBufferPtr = wasmInstance.exports.getCompositionBufferPtr();
+      }
+
+      function startComposition() {
+        if (!compositionBufferPtr) return;
+        const mem = new Uint8Array(wasmInstance.exports.memory.buffer);
+        const view = new DataView(wasmInstance.exports.memory.buffer);
+        view.setUint32(compositionBufferPtr, 0, true);
+        mem[compositionBufferPtr + 4] = 1;
+        mem[compositionBufferPtr + 5] = 0;
+      }
+
+      function finishComposition() {
+        if (!compositionBufferPtr) return;
+        const mem = new Uint8Array(wasmInstance.exports.memory.buffer);
+        const view = new DataView(wasmInstance.exports.memory.buffer);
+        view.setUint32(compositionBufferPtr, 0, true);
+        mem[compositionBufferPtr + 4] = 0;
+        mem[compositionBufferPtr + 5] = 1;
+      }
+
+      function updateCompositionText(text) {
+        if (!compositionBufferPtr) return;
+        const mem = new Uint8Array(wasmInstance.exports.memory.buffer);
+        const view = new DataView(wasmInstance.exports.memory.buffer);
+        const capacity = view.getUint32(compositionBufferPtr + 8, true);
+        const dataPtr = view.getUint32(compositionBufferPtr + 12, true);
+
+        const encoded = new TextEncoder().encode(text);
+        const writeLen = utf8PrefixLength(encoded, capacity);
+        if (writeLen < encoded.length) {
+          console.warn(
+            `[Gooey] Composition cut to ${writeLen} of ${encoded.length} bytes. ` +
+              "Raise ResourceLimits.text.preedit_bytes_max.",
+          );
+        }
+
+        for (let i = 0; i < writeLen; i++) {
+          mem[dataPtr + i] = encoded[i];
+        }
+
+        view.setUint32(compositionBufferPtr, writeLen, true);
+        mem[compositionBufferPtr + 4] = 1;
+        mem[compositionBufferPtr + 5] = 1;
+      }
+
+      const textCanvas = new OffscreenCanvas(256, 256);
+      const textCtx = textCanvas.getContext("2d", { willReadFrequently: true });
+
+      const svgCanvas = new OffscreenCanvas(256, 256);
+      const svgCtx = svgCanvas.getContext("2d", { willReadFrequently: true });
+
+      function rasterizeSvgPathJS(
+        pathData,
+        deviceSize,
+        viewbox,
+        hasFill,
+        strokeWidth,
+        out,
+      ) {
+        if (out.length !== deviceSize * deviceSize * 4) {
+          throw new Error(`SVG buffer of ${out.length} B for a ${deviceSize} px icon`);
+        }
+        const scale = deviceSize / viewbox;
+
+        if (svgCanvas.width < deviceSize || svgCanvas.height < deviceSize) {
+          svgCanvas.width = deviceSize;
+          svgCanvas.height = deviceSize;
+        }
+
+        const path = new Path2D(pathData);
+
+        let fillData = null;
+        if (hasFill) {
+          svgCtx.clearRect(0, 0, deviceSize, deviceSize);
+          svgCtx.save();
+          svgCtx.scale(scale, scale);
+          svgCtx.fillStyle = "white";
+          svgCtx.fill(path);
+          svgCtx.restore();
+          fillData = svgCtx.getImageData(0, 0, deviceSize, deviceSize).data;
+        }
+
+        let strokeData = null;
+        if (strokeWidth > 0) {
+          svgCtx.clearRect(0, 0, deviceSize, deviceSize);
+          svgCtx.save();
+          svgCtx.scale(scale, scale);
+          svgCtx.strokeStyle = "white";
+          svgCtx.lineWidth = strokeWidth / scale;
+          svgCtx.lineCap = "round";
+          svgCtx.lineJoin = "round";
+          svgCtx.stroke(path);
+          svgCtx.restore();
+          strokeData = svgCtx.getImageData(0, 0, deviceSize, deviceSize).data;
+        }
+
+        for (let i = 0; i < deviceSize * deviceSize; i++) {
+          const fillAlpha = fillData ? fillData[i * 4 + 3] : 0;
+          const strokeAlpha = strokeData ? strokeData[i * 4 + 3] : 0;
+          out[i * 4 + 0] = fillAlpha;
+          out[i * 4 + 1] = strokeAlpha;
+          out[i * 4 + 2] = 0;
+          out[i * 4 + 3] = Math.max(fillAlpha, strokeAlpha);
+        }
+      }
+
+      function getFont(fontPtr, fontLen, size) {
+        const spec = getString(fontPtr, fontLen);
+        const weightEnd = spec.indexOf(" ", spec.indexOf(" ") + 1);
+        const fam = spec.slice(weightEnd + 1).trim();
+        return `${spec.slice(0, weightEnd)} ${size}px "${fam}", sans-serif`;
+      }
+
+
+      let a11yContainer = null;
+      const a11yElementPool = new Map();
+      let a11yNextId = 1;
+      let a11yBatchDepth = 0;
+
+      const a11y = {
+        js_createContainer: () => {
+          a11yContainer = document.createElement("div");
+          a11yContainer.id = "gooey-a11y-root";
+          a11yContainer.setAttribute("role", "application");
+          a11yContainer.setAttribute("aria-label", "Gooey Application");
+
+          Object.assign(a11yContainer.style, {
+            position: "absolute",
+            width: "1px",
+            height: "1px",
+            padding: "0",
+            margin: "-1px",
+            overflow: "hidden",
+            clip: "rect(0, 0, 0, 0)",
+            whiteSpace: "nowrap",
+            border: "0",
+          });
+
+          document.body.appendChild(a11yContainer);
+          return 0;
+        },
+
+        js_createElement: (rolePtr, roleLen) => {
+          const role = getString(rolePtr, roleLen);
+          const id = a11yNextId++;
+          const el = document.createElement("div");
+          el.setAttribute("role", role);
+          el.setAttribute("tabindex", "-1");
+          el.id = `gooey-a11y-${id}`;
+          // A screen reader's activation arrives as a click, its focus move as focus.
+          el.addEventListener("click", (event) => {
+            event.preventDefault();
+            wasmInstance.exports.a11yAction(id, 0);
+          });
+          el.addEventListener("focus", () => wasmInstance.exports.a11yAction(id, 1));
+          a11yElementPool.set(id, el);
+          return id;
+        },
+
+        js_removeElement: (id) => {
+          const el = a11yElementPool.get(id);
+          if (el && el.parentNode) {
+            el.parentNode.removeChild(el);
+          }
+          a11yElementPool.delete(id);
+        },
+
+        js_setParent: (childId, parentId) => {
+          const child = a11yElementPool.get(childId);
+          const parent =
+            parentId === 0 ? a11yContainer : a11yElementPool.get(parentId);
+          if (child && parent && child.parentNode !== parent) {
+            parent.appendChild(child);
+          }
+        },
+
+        js_setAttribute: (id, attrPtr, attrLen, valPtr, valLen) => {
+          const el = a11yElementPool.get(id);
+          if (el) {
+            const attr = getString(attrPtr, attrLen);
+            const val = getString(valPtr, valLen);
+            el.setAttribute(attr, val);
+          }
+        },
+
+        js_removeAttribute: (id, attrPtr, attrLen) => {
+          const el = a11yElementPool.get(id);
+          if (el) {
+            const attr = getString(attrPtr, attrLen);
+            el.removeAttribute(attr);
+          }
+        },
+
+        js_setBounds: (id, x, y, w, h) => {
+          const el = a11yElementPool.get(id);
+          if (el) {
+            el.dataset.bounds = `${x},${y},${w},${h}`;
+          }
+        },
+
+        js_focus: (id) => {
+          void id;
+        },
+
+        js_announce: (msgPtr, msgLen, assertive) => {
+          const message = getString(msgPtr, msgLen);
+
+          const el = document.createElement("div");
+          el.setAttribute("role", "status");
+          el.setAttribute("aria-live", assertive ? "assertive" : "polite");
+          el.setAttribute("aria-atomic", "true");
+
+          Object.assign(el.style, {
+            position: "absolute",
+            width: "1px",
+            height: "1px",
+            overflow: "hidden",
+            clip: "rect(0, 0, 0, 0)",
+          });
+
+          document.body.appendChild(el);
+
+          requestAnimationFrame(() => {
+            el.textContent = message;
+            setTimeout(() => el.remove(), 1000);
+          });
+        },
+
+        js_isScreenReaderHinted: () => {
+          return (
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+            document.body.classList.contains("sr-mode") ||
+            true
+          );
+        },
+
+        js_beginBatch: () => {
+          a11yBatchDepth++;
+        },
+
+        js_endBatch: () => {
+          a11yBatchDepth--;
+        },
+      };
+
+      const env = {
+        consoleLog: (ptr, len) => console.log("[WASM]", getString(ptr, len)),
+        consoleError: (ptr, len) =>
+          console.error("[WASM]", getString(ptr, len)),
+
+        getTimestampMillis: () => Date.now(),
+
+        getCanvasWidth: () => canvas.clientWidth,
+        getCanvasHeight: () => canvas.clientHeight,
+        getDevicePixelRatio: () => window.devicePixelRatio || 1,
+        setCanvasSize: (w, h) => {
+          canvas.width = w;
+          canvas.height = h;
+          context.configure({ device, format, alphaMode: "premultiplied" });
+        },
+        setDocumentTitle: (ptr, len) => {
+          document.title = getString(ptr, len);
+        },
+        setCanvasCursor: (shape) => {
+          canvas.style.cursor = ["default", "text", "pointer", "col-resize", "row-resize"][shape];
+        },
+        setImeCursorPosition(x, y, width, height) {
+          const hiddenInput = document.getElementById("hiddenInput");
+          const dpr = window.devicePixelRatio || 1;
+          hiddenInput.style.left = `${x}px`;
+          hiddenInput.style.top = `${y + height}px`;
+          hiddenInput.style.width = `${Math.max(width, 1)}px`;
+          hiddenInput.style.height = `${height}px`;
+        },
+        createShaderModule: (codePtr, codeLen) => {
+          const code = getString(codePtr, codeLen);
+          const module = device.createShaderModule({ code });
+          module.getCompilationInfo().then((info) => {
+            for (const message of info.messages) {
+              if (message.type === "error") {
+                console.error(
+                  `[Gooey] WGSL ${message.lineNum}:${message.linePos}: ${message.message}`,
+                );
+              }
+            }
+          });
+          return allocHandle(handles.shaderModules, module);
+        },
+
+        createBuffer: (size, usage) => {
+          const buffer = device.createBuffer({ size, usage });
+          return allocHandle(handles.buffers, buffer);
+        },
+
+        writeBuffer: (handle, offset, dataPtr, dataLen) => {
+          const buffer = handles.buffers.get(handle);
+          const memory = wasmInstance.exports.memory;
+          const data = new Uint8Array(memory.buffer, dataPtr, dataLen);
+          queue.writeBuffer(buffer, offset, data);
+        },
+
+        deviceMaxTextureDimension2D: () => device.limits.maxTextureDimension2D,
+        deviceMaxStorageBufferBindingSize: () =>
+          Math.min(device.limits.maxStorageBufferBindingSize, 0xffffffff),
+
+        createPackedLayout: () => {
+          const vertex = GPUShaderStage.VERTEX;
+          const fragment = GPUShaderStage.FRAGMENT;
+          const entries = [];
+          for (let binding = 0; binding < 5; binding++) {
+            entries.push({ binding, visibility: vertex, buffer: { type: "read-only-storage" } });
+          }
+          entries.push({ binding: 5, visibility: vertex, buffer: { type: "uniform" } });
+          for (let binding = 6; binding < 9; binding++) {
+            entries.push({ binding, visibility: fragment, texture: { sampleType: "float" } });
+          }
+          entries.push({ binding: 9, visibility: fragment, sampler: { type: "filtering" } });
+          const bindGroupLayout = device.createBindGroupLayout({ entries });
+          const pipelineLayout = device.createPipelineLayout({
+            bindGroupLayouts: [bindGroupLayout],
+          });
+          return allocHandle(handles.layouts, { bindGroupLayout, pipelineLayout });
+        },
+
+        createPackedPipeline: (
+          layoutHandle,
+          shaderHandle,
+          vsPtr,
+          vsLen,
+          fsPtr,
+          fsLen,
+          premultiplied,
+        ) => {
+          const layout = handles.layouts.get(layoutHandle);
+          const module = handles.shaderModules.get(shaderHandle);
+          const pipeline = device.createRenderPipeline({
+            layout: layout.pipelineLayout,
+            vertex: { module, entryPoint: getString(vsPtr, vsLen) },
+            fragment: {
+              module,
+              entryPoint: getString(fsPtr, fsLen),
+              targets: [
+                {
+                  format,
+                  blend: {
+                    color: {
+                      srcFactor: premultiplied ? "one" : "src-alpha",
+                      dstFactor: "one-minus-src-alpha",
+                      operation: "add",
+                    },
+                    alpha: {
+                      srcFactor: "one",
+                      dstFactor: "one-minus-src-alpha",
+                      operation: "add",
+                    },
+                  },
+                },
+              ],
+            },
+            primitive: { topology: "triangle-list" },
+          });
+          return allocHandle(handles.pipelines, pipeline);
+        },
+
+        createPackedBindGroup: (
+          layoutHandle,
+          buffersPtr,
+          buffersLen,
+          texturesPtr,
+          texturesLen,
+          samplerHandle,
+        ) => {
+          const layout = handles.layouts.get(layoutHandle);
+          const memory = wasmInstance.exports.memory;
+          const buffers = new Uint32Array(memory.buffer, buffersPtr, buffersLen);
+          const textures = new Uint32Array(memory.buffer, texturesPtr, texturesLen);
+          const entries = [];
+          for (let i = 0; i < buffersLen; i++) {
+            entries.push({ binding: i, resource: { buffer: handles.buffers.get(buffers[i]) } });
+          }
+          for (let i = 0; i < texturesLen; i++) {
+            entries.push({
+              binding: buffersLen + i,
+              resource: handles.textures.get(textures[i]).createView(),
+            });
+          }
+          entries.push({
+            binding: buffersLen + texturesLen,
+            resource: handles.samplers.get(samplerHandle),
+          });
+          const bindGroup = device.createBindGroup({
+            layout: layout.bindGroupLayout,
+            entries,
+          });
+          return allocHandle(handles.bindGroups, bindGroup);
+        },
+
+        currentEncoder: null,
+        currentPass: null,
+
+        beginFrame: (r, g, b, a) => {
+          let view;
+          try {
+            view = context.getCurrentTexture().createView();
+          } catch (e) {
+            console.warn("[Gooey] no canvas texture:", e);
+            return false;
+          }
+          env.currentEncoder = device.createCommandEncoder();
+          env.currentPass = env.currentEncoder.beginRenderPass({
+            colorAttachments: [
+              {
+                view,
+                clearValue: { r: 0, g: 0, b: 0, a: 0 },
+                loadOp: "clear",
+                storeOp: "store",
+              },
+            ],
+          });
+          return true;
+        },
+
+        setPipeline: (pipelineHandle) => {
+          env.currentPass.setPipeline(handles.pipelines.get(pipelineHandle));
+        },
+
+        setBindGroup: (groupIndex, bindGroupHandle) => {
+          env.currentPass.setBindGroup(groupIndex, handles.bindGroups.get(bindGroupHandle));
+        },
+
+        setScissorRect: (x, y, width, height) => {
+          env.currentPass.setScissorRect(x, y, width, height);
+        },
+
+        draw: (vertexCount, instanceCount, firstVertex, firstInstance) => {
+          env.currentPass.draw(vertexCount, instanceCount, firstVertex, firstInstance);
+        },
+
+        endFrame: () => {
+          env.currentPass.end();
+          queue.submit([env.currentEncoder.finish()]);
+          env.currentPass = null;
+          env.currentEncoder = null;
+        },
+
+        requestAnimationFrame: () => {
+          requestAnimationFrame((timestamp) => {
+            wasmInstance.exports.frame(timestamp);
+          });
+        },
+
+        getFrameTime: () => performance.now(),
+
+        getFontMetrics: (
+          fontPtr,
+          fontLen,
+          size,
+          outAscent,
+          outDescent,
+          outLineHeight,
+        ) => {
+          const font = getFont(fontPtr, fontLen, size);
+          textCtx.font = font;
+          const metrics = textCtx.measureText("bdfhklgyp");
+          const ascent = metrics.actualBoundingBoxAscent;
+          const descent = metrics.actualBoundingBoxDescent;
+          const lineHeight = ascent + descent;
+
+          const mem = new DataView(wasmInstance.exports.memory.buffer);
+          mem.setFloat32(outAscent, ascent, true);
+          mem.setFloat32(outDescent, descent, true);
+          mem.setFloat32(outLineHeight, lineHeight, true);
+        },
+
+        measureText: (fontPtr, fontLen, size, textPtr, textLen) => {
+          const font = getFont(fontPtr, fontLen, size);
+          const text = getString(textPtr, textLen);
+          textCtx.font = font;
+          return textCtx.measureText(text).width;
+        },
+
+        rasterizeGlyph: (
+          fontPtr,
+          fontLen,
+          size,
+          codepoint,
+          outBuffer,
+          bufferSize,
+          outWidth,
+          outHeight,
+          outBearingX,
+          outBearingY,
+          outAdvance,
+        ) => {
+          const font = getFont(fontPtr, fontLen, size);
+          const char = String.fromCodePoint(codepoint);
+
+          textCtx.font = font;
+          textCtx.textBaseline = "alphabetic";
+          const metrics = textCtx.measureText(char);
+
+          const left = Math.ceil(metrics.actualBoundingBoxLeft);
+          const right = Math.ceil(metrics.actualBoundingBoxRight);
+          const ascent = Math.ceil(metrics.actualBoundingBoxAscent);
+          const descent = Math.ceil(metrics.actualBoundingBoxDescent);
+
+          const padding = 2;
+          const width = left + right + padding;
+          const height = ascent + descent + padding;
+          const advance = metrics.width;
+
+          if (textCanvas.width < width) textCanvas.width = Math.max(256, width);
+          if (textCanvas.height < height)
+            textCanvas.height = Math.max(256, height);
+
+          textCtx.clearRect(0, 0, width, height);
+          textCtx.font = font;
+          textCtx.fillStyle = "white";
+          textCtx.textBaseline = "alphabetic";
+          textCtx.shadowColor = "rgba(0, 0, 0, 0.80)";
+          textCtx.shadowBlur = Math.max(3, size * 0.14);
+          textCtx.shadowOffsetX = 0;
+          textCtx.shadowOffsetY = Math.max(1, size * 0.05);
+          textCtx.fillText(char, left + 1, ascent + 1);
+          textCtx.shadowBlur = 0;
+
+          const imageData = textCtx.getImageData(0, 0, width, height);
+          const mem = new Uint8Array(
+            wasmInstance.exports.memory.buffer,
+            outBuffer,
+            bufferSize,
+          );
+          for (let i = 0; i < width * height && i < bufferSize; i++) {
+            mem[i] = imageData.data[i * 4 + 3];
+          }
+
+          const view = new DataView(wasmInstance.exports.memory.buffer);
+          view.setUint32(outWidth, width, true);
+          view.setUint32(outHeight, height, true);
+          view.setFloat32(outBearingX, -(left + 1), true);
+          view.setFloat32(outBearingY, -(ascent - 1), true);
+          view.setFloat32(outAdvance, advance, true);
+
+        },
+        rasterizeGlyphSubpixel: (
+          fontPtr,
+          fontLen,
+          size,
+          codepoint,
+          subpixelX,
+          subpixelY,
+          outBuffer,
+          bufferSize,
+          outWidth,
+          outHeight,
+          outBearingX,
+          outBearingY,
+          outAdvance,
+        ) => {
+          const font = getFont(fontPtr, fontLen, size);
+          const char = String.fromCodePoint(codepoint);
+
+          textCtx.font = font;
+          textCtx.textBaseline = "alphabetic";
+          const metrics = textCtx.measureText(char);
+
+          const left = Math.ceil(metrics.actualBoundingBoxLeft);
+          const right = Math.ceil(metrics.actualBoundingBoxRight);
+          const ascent = Math.ceil(metrics.actualBoundingBoxAscent);
+          const descent = Math.ceil(metrics.actualBoundingBoxDescent);
+
+          const padding = 2;
+          let width = left + right + padding;
+          let height = ascent + descent + padding;
+          if (subpixelX > 0) width += 1;
+          if (subpixelY > 0) height += 1;
+          const advance = metrics.width;
+
+          if (textCanvas.width < width) textCanvas.width = Math.max(256, width);
+          if (textCanvas.height < height)
+            textCanvas.height = Math.max(256, height);
+
+          textCtx.clearRect(0, 0, width, height);
+          textCtx.font = font;
+          textCtx.fillStyle = "white";
+          textCtx.textBaseline = "alphabetic";
+          textCtx.shadowColor = "rgba(0, 0, 0, 0.80)";
+          textCtx.shadowBlur = Math.max(3, size * 0.14);
+          textCtx.shadowOffsetX = 0;
+          textCtx.shadowOffsetY = Math.max(1, size * 0.05);
+          textCtx.fillText(char, left + 1 + subpixelX, ascent + 1 + subpixelY);
+          textCtx.shadowBlur = 0;
+
+          const imageData = textCtx.getImageData(0, 0, width, height);
+          const mem = new Uint8Array(
+            wasmInstance.exports.memory.buffer,
+            outBuffer,
+            bufferSize,
+          );
+          for (let i = 0; i < width * height && i < bufferSize; i++) {
+            mem[i] = imageData.data[i * 4 + 3];
+          }
+
+          const view = new DataView(wasmInstance.exports.memory.buffer);
+          view.setUint32(outWidth, width, true);
+          view.setUint32(outHeight, height, true);
+          view.setFloat32(outBearingX, -(left + 1), true);
+          view.setFloat32(outBearingY, -(ascent - 1), true);
+          view.setFloat32(outAdvance, advance, true);
+        },
+        createAtlasTexture: (width, height, bytesPerPixel) => {
+          const texture = device.createTexture({
+            size: { width, height },
+            format: bytesPerPixel === 1 ? "r8unorm" : "rgba8unorm",
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+          });
+          return allocHandle(handles.textures, texture);
+        },
+
+        writeAtlasRegion: (
+          textureHandle,
+          x,
+          y,
+          width,
+          height,
+          bytesPerPixel,
+          dataPtr,
+          dataLen,
+        ) => {
+          const texture = handles.textures.get(textureHandle);
+          if (!texture) {
+            console.error(
+              "writeAtlasRegion: invalid texture handle",
+              textureHandle,
+            );
+            return;
+          }
+          const data = new Uint8Array(
+            wasmInstance.exports.memory.buffer,
+            dataPtr,
+            dataLen,
+          );
+          queue.writeTexture(
+            { texture, origin: { x, y } },
+            data,
+            { bytesPerRow: width * bytesPerPixel },
+            { width, height },
+          );
+        },
+
+        createSampler: () => {
+          const sampler = device.createSampler({
+            magFilter: "linear",
+            minFilter: "linear",
+            addressModeU: "clamp-to-edge",
+            addressModeV: "clamp-to-edge",
+          });
+          return allocHandle(handles.samplers, sampler);
+        },
+
+
+        rasterizeSvgPath: (
+          pathPtr,
+          pathLen,
+          deviceSize,
+          viewbox,
+          hasFill,
+          strokeWidth,
+          outBuffer,
+          bufferSize,
+        ) => {
+          try {
+            rasterizeSvgPathJS(
+              getString(pathPtr, pathLen),
+              deviceSize,
+              viewbox,
+              hasFill,
+              strokeWidth,
+              new Uint8Array(wasmInstance.exports.memory.buffer, outBuffer, bufferSize),
+            );
+            return true;
+          } catch (e) {
+            console.error("rasterizeSvgPath failed:", e);
+            return false;
+          }
+        },
+
+        isApplePlatform: () =>
+          /Mac|iPhone|iPad|iPod/.test(
+            navigator.userAgentData?.platform ?? navigator.platform,
+          ),
+
+        clipboardWriteText: (ptr, len) => {
+          const text = getString(ptr, len);
+          navigator.clipboard.writeText(text).catch((err) => {
+            console.warn("[Gooey] Clipboard write failed:", err);
+          });
+        },
+
+        js_video_seek: (sec) => {
+          liveFrame.style.display = "none";
+          latestMediaTime = sec;
+          bgVideo.currentTime = sec;
+        },
+        js_video_toggle: () => {
+          liveFrame.style.display = "none";
+          if (bgVideo.paused) {
+            bgVideo.play().catch(() => {});
+            return 1;
+          } else {
+            bgVideo.pause();
+            return 0;
+          }
+        },
+        js_video_time: () => (!bgVideo.paused && latestMediaTime >= 0 ? latestMediaTime : (bgVideo.currentTime || 0)),
+        js_video_aspect: (mode) => {
+          currentAspectMode = mode;
+          positionVideo();
+        },
+        js_preview_frame: (sub_y, speaker_color) => {
+          bgVideo.pause();
+          const t = bgVideo.currentTime || 1.5;
+          showToast("실제 motion_ui.exe 1프레임 렌더 중...");
+          fetch("/api/preview_frame", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ t, sub_y, speaker_color: speaker_color !== 0 }),
+          })
+            .then((r) => r.json())
+            .then((d) => {
+              if (d.ok) {
+                liveFrame.src = d.url;
+                liveFrame.style.display = "block";
+                showToast("실제 엔진 100% 동일 프레임 반영 완료", 1800);
+              } else {
+                showToast("렌더 오류: " + (d.error || ""), 3500);
+              }
+            })
+            .catch((e) => showToast("요청 실패: " + e, 3500));
+        },
+        js_export_mp4: (sub_y, speaker_color) => {
+          bgVideo.pause();
+          showToast("실제 motion_ui.exe (NVENC) 최종 MP4 굽는 중...");
+          fetch("/api/export", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sub_y, speaker_color: speaker_color !== 0 }),
+          })
+            .then((r) => r.json())
+            .then((d) => {
+              if (d.ok) {
+                const curT = bgVideo.currentTime || 1.5;
+                liveFrame.style.display = "none";
+                bgVideo.src = d.url;
+                bgVideo.load();
+                bgVideo.currentTime = curT;
+                showToast("실제 MP4 익스포트 완료! (100% 동일)", 3000);
+              } else {
+                showToast("익스포트 오류: " + (d.error || ""), 4000);
+              }
+            })
+            .catch((e) => showToast("익스포트 실패: " + e, 4000));
+        },
+        js_nudge_timing: (d_start_ms, d_dur_ms, sub_y, speaker_color) => {
+          bgVideo.pause();
+          const t = bgVideo.currentTime || 1.5;
+          showToast("자막 타이밍 수정 & 실제 엔진 렌더 중...");
+          fetch("/api/nudge_timing", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ t, d_start: d_start_ms / 1000, d_dur: d_dur_ms / 1000, sub_y, speaker_color: speaker_color !== 0 }),
+          })
+            .then((r) => r.json())
+            .then((d) => {
+              if (d.ok) {
+                liveFrame.src = d.url;
+                liveFrame.style.display = "block";
+                const c = d.clip || {};
+                showToast(`타이밍 반영: ${c.start ?? ""}s (${c.duration ?? ""}s)`, 2200);
+              } else showToast("타이밍 오류: " + (d.error || ""), 3500);
+            })
+            .catch((e) => showToast("요청 실패: " + e, 3500));
+        },
+        js_pick_logo: () => {
+          logoFileInput.click();
+        },
+        js_logo_config: (enabled, align_mode, logo_y) => {
+          bgVideo.pause();
+          const t = bgVideo.currentTime || 1.5;
+          const align = align_mode === 0 ? "left" : align_mode === 2 ? "right" : "center";
+          showToast("로고 설정 반영 중...");
+          fetch("/api/logo_config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enabled: enabled !== 0, align, y: logo_y, h: 76, t }),
+          })
+            .then((r) => r.json())
+            .then((d) => {
+              if (d.ok) {
+                liveFrame.src = d.url;
+                liveFrame.style.display = "block";
+                showToast(`로고 ${enabled ? "ON" : "OFF"} (${align}, Y=${logo_y})`, 1800);
+              } else showToast("로고 오류: " + (d.error || ""), 3500);
+            })
+            .catch((e) => showToast("요청 실패: " + e, 3500));
+        },
+        js_pick_video_ai: () => {
+          videoFileInput.click();
+        },
+        js_edit_sub_text: () => {
+          bgVideo.pause();
+          const t = bgVideo.currentTime || 1.5;
+          const cur = findCompSubAt(t);
+          const l1 = prompt("자막 1줄 문구 수정:", cur ? (cur.text || "") : "");
+          if (l1 === null) return;
+          const l2 = prompt("자막 2줄 문구 (없으면 빈칸):", cur ? (cur.hl || cur.sub || "") : "");
+          if (l2 === null) return;
+          showToast("자막 문구 수정 & 실제 엔진 렌더 중...");
+          fetch("/api/edit_clip", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: "subtitle", t, text: l1, line2: l2 }),
+          })
+            .then((r) => r.json())
+            .then((d) => {
+              if (d.ok) {
+                liveFrame.src = d.url;
+                liveFrame.style.display = "block";
+                loadCompData();
+                showToast("자막 문구 반영 완료 (실제 엔진 100% 동일)", 2000);
+              } else showToast("수정 오류: " + (d.error || ""), 3500);
+            });
+        },
+        js_edit_poster: () => {
+          bgVideo.pause();
+          const c = compData || {};
+          const raw = prompt("3줄 포스터 문구 (/ 로 구분):", `${c.bg_line1 || "겨울철"}/${c.bg_line2 || "보강"}/${c.bg_line3 || "종결!"}`);
+          if (raw === null) return;
+          const parts = raw.split("/");
+          showToast("3줄 포스터 수정 & 실제 엔진 렌더 중...");
+          fetch("/api/edit_clip", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mode: "poster",
+              t: 1.5,
+              bg_line1: (parts[0] || "").trim(),
+              bg_line2: (parts[1] || "").trim(),
+              bg_line3: (parts[2] || "").trim(),
+            }),
+          })
+            .then((r) => r.json())
+            .then((d) => {
+              if (d.ok) {
+                bgVideo.currentTime = 1.5;
+                liveFrame.src = d.url;
+                liveFrame.style.display = "block";
+                loadCompData();
+                showToast("3줄 포스터 반영 완료", 2000);
+              } else showToast("포스터 오류: " + (d.error || ""), 3500);
+            });
+        },
+        js_download_mp4: () => {
+          const a = document.createElement("a");
+          a.href = bgVideo.currentSrc || bgVideo.src || "./img9913_final.mp4";
+          a.download = "sovereign_export.mp4";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          showToast("MP4 다운로드 시작!", 1800);
+        },
+        js_set_view_mode: (mode, scene) => {
+          space3d.viewMode = mode;
+          space3d.sceneMode = scene;
+          const c3d = document.getElementById("canvas3d");
+          if (c3d) c3d.style.display = mode === 1 ? "block" : "none";
+          showToast(mode === 1 ? `3D WebGPU 공간 (${scene === 0 ? "스테이지" : scene === 1 ? "시티3D" : "동맥3D"}) · 드래그 회전 / 휠 줌` : "2D 60ms WYSIWYG 모드", 1800);
+        },
+        js_nudge_camera: (dyaw, dpitch, ddist) => {
+          space3d.yaw += dyaw;
+          space3d.pitch = Math.max(-0.5, Math.min(1.1, space3d.pitch + dpitch));
+          space3d.dist = Math.max(1.8, Math.min(9.0, space3d.dist + ddist));
+        },
+      };
+
+      const space3d = {
+        viewMode: 0,
+        sceneMode: 0,
+        yaw: 0.42,
+        pitch: 0.24,
+        dist: 3.8,
+        ready: false,
+      };
+
+      function initWebGPU3D(gpuDevice, gpuFormat) {
+        const c3d = document.getElementById("canvas3d");
+        if (!c3d || !gpuDevice) return;
+        const ctx3d = c3d.getContext("webgpu");
+        if (!ctx3d) return;
+        ctx3d.configure({ device: gpuDevice, format: gpuFormat, alphaMode: "opaque" });
+
+        const wgsl = `
+struct U {
+  cam: vec4<f32>,  // yaw, pitch, dist, sceneMode
+  cfg: vec4<f32>,  // time, aspect, hasTex, playheadNorm
+};
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var vTex: texture_2d<f32>;
+@group(0) @binding(2) var vSmp: sampler;
+
+struct VSOut {
+  @builtin(position) pos: vec4<f32>,
+  @location(0) uv: vec2<f32>,
+};
+@vertex fn vs(@builtin(vertex_index) vi: u32) -> VSOut {
+  var pts = array<vec2<f32>, 3>(vec2<f32>(-1.0, -3.0), vec2<f32>(3.0, 1.0), vec2<f32>(-1.0, 1.0));
+  var out: VSOut;
+  out.pos = vec4<f32>(pts[vi], 0.0, 1.0);
+  out.uv = pts[vi] * 0.5 + 0.5;
+  out.uv.y = 1.0 - out.uv.y;
+  return out;
+}
+
+fn sdBox3(p: vec3<f32>, b: vec3<f32>) -> f32 {
+  let q = abs(p) - b;
+  return length(max(q, vec3<f32>(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+}
+fn sdTorus(p: vec3<f32>, t: vec2<f32>) -> f32 {
+  let q = vec2<f32>(length(p.xz) - t.x, p.y);
+  return length(q) - t.y;
+}
+fn hash21(p0: vec2<f32>) -> f32 {
+  var p = fract(p0 * vec2<f32>(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+fn mapScene(p: vec3<f32>, sid: f32, t: f32) -> vec2<f32> {
+  var res = vec2<f32>(1e5, 0.0);
+  if (sid < 0.5) {
+    let fl = p.y + 1.15;
+    res = vec2<f32>(fl, 1.0);
+    let scr = sdBox3(p - vec3<f32>(0.0, 0.05 + sin(t * 1.4) * 0.03, 0.0), vec3<f32>(0.58, 1.02, 0.03));
+    if (scr < res.x) { res = vec2<f32>(scr, 2.0); }
+    let ring = sdTorus(p - vec3<f32>(0.0, -1.08, 0.0), vec2<f32>(1.45, 0.025));
+    if (ring < res.x) { res = vec2<f32>(ring, 3.0); }
+  } else if (sid < 1.5) {
+    let base = sdBox3(p - vec3<f32>(0.0, -0.8, 0.0), vec3<f32>(2.8, 0.2, 2.8));
+    res = vec2<f32>(base, 1.0);
+    let cid = clamp(floor(p.xz + 0.5), vec2<f32>(-2.0), vec2<f32>(2.0));
+    let cl = p.xz - cid;
+    let h0 = hash21(cid + 7.1);
+    let bh = 0.35 + h0 * 1.15;
+    let bld = sdBox3(vec3<f32>(cl.x, p.y - (bh * 0.5 - 0.6), cl.y), vec3<f32>(0.26, bh * 0.5, 0.26));
+    if (bld < res.x) { res = vec2<f32>(bld, 4.0); }
+  } else {
+    let pulse = 0.08 * sin(p.z * 3.0 - t * 4.5);
+    let tube = abs(length(p.xy) - (0.95 + pulse)) - 0.14;
+    let core = length(p - vec3<f32>(sin(t) * 0.2, cos(t * 1.3) * 0.15, 0.0)) - 0.28;
+    res = select(vec2<f32>(core, 6.0), vec2<f32>(tube, 5.0), tube < core);
+  }
+  return res;
+}
+fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
+  let e = vec2<f32>(0.004, 0.0);
+  return normalize(vec3<f32>(
+    mapScene(p + e.xyy, sid, t).x - mapScene(p - e.xyy, sid, t).x,
+    mapScene(p + e.yxy, sid, t).x - mapScene(p - e.yxy, sid, t).x,
+    mapScene(p + e.yyx, sid, t).x - mapScene(p - e.yyx, sid, t).x
+  ));
+}
+
+@fragment fn fs(inp: VSOut) -> @location(0) vec4<f32> {
+  let yaw = u.cam.x;
+  let pitch = u.cam.y;
+  let dist = u.cam.z;
+  let sid = u.cam.w;
+  let t = u.cfg.x;
+  let aspect = u.cfg.y;
+  let hasTex = u.cfg.z;
+  let prog = u.cfg.w;
+
+  let tgt = vec3<f32>(0.0, 0.0, 0.0);
+  let ro = tgt + vec3<f32>(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw)) * dist;
+  let fwd = normalize(tgt - ro);
+  let rgt = normalize(cross(vec3<f32>(0.0, 1.0, 0.0), fwd));
+  let up = cross(fwd, rgt);
+  let ndc = vec2<f32>((inp.uv.x - 0.5) * 2.0 * aspect, (0.5 - inp.uv.y) * 2.0);
+  let rd = normalize(fwd * 2.0 + rgt * ndc.x + up * ndc.y);
+
+  let bg = mix(vec3<f32>(0.05, 0.07, 0.12), vec3<f32>(0.11, 0.13, 0.21), clamp(0.5 - rd.y, 0.0, 1.0));
+  var col = bg;
+  var d = 0.1;
+  var mat = 0.0;
+  var hit = false;
+  for (var i = 0; i < 72; i++) {
+    let h = mapScene(ro + rd * d, sid, t);
+    if (h.x < 0.004) { mat = h.y; hit = true; break; }
+    d += h.x * 0.85;
+    if (d > 20.0) { break; }
+  }
+  if (hit) {
+    let pos = ro + rd * d;
+    let n = calcN(pos, sid, t);
+    let diff = clamp(dot(n, normalize(vec3<f32>(0.6, 0.8, 0.5))), 0.0, 1.0);
+    let fres = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 3.0);
+    if (mat < 1.5) {
+      let g = abs(fract(pos.xz * 1.5 - 0.5) - 0.5) / 0.05;
+      let line = 1.0 - clamp(min(g.x, g.y), 0.0, 1.0);
+      let fade = exp(-length(pos.xz) * 0.22);
+      col = mix(vec3<f32>(0.07, 0.08, 0.13), vec3<f32>(0.35, 0.78, 1.0), line * 0.55 * fade);
+    } else if (mat < 2.5) {
+      let suv = clamp(vec2<f32>((pos.x / 0.58) * 0.5 + 0.5, 0.5 - (pos.y - 0.05) / 2.04), vec2<f32>(0.0), vec2<f32>(1.0));
+      let texC = textureSampleLevel(vTex, vSmp, suv, 0.0).rgb;
+      let fallbackC = mix(vec3<f32>(0.10, 0.16, 0.28), vec3<f32>(0.52, 0.88, 0.96), 0.5 + 0.5 * sin(suv.y * 10.0 - t * 2.0));
+      col = mix(fallbackC, texC, hasTex) + vec3<f32>(0.55, 0.85, 1.0) * fres * 0.45;
+    } else if (mat < 3.5) {
+      col = vec3<f32>(0.88, 0.98, 0.68) * (0.8 + 0.6 * fres);
+    } else if (mat < 4.5) {
+      let night = smoothstep(0.35, 0.85, prog);
+      col = mix(vec3<f32>(0.22, 0.28, 0.42), vec3<f32>(0.55, 0.80, 1.0), diff * (1.0 - night * 0.5)) + vec3<f32>(1.0, 0.82, 0.38) * fres * (0.35 + night * 0.6);
+    } else if (mat < 5.5) {
+      col = vec3<f32>(0.78, 0.16, 0.24) * (0.35 + 0.75 * diff) + vec3<f32>(1.0, 0.45, 0.55) * fres * 0.7;
+    } else {
+      col = vec3<f32>(1.0, 0.85, 0.35) * (0.5 + 0.6 * diff) + vec3<f32>(1.0, 0.95, 0.7) * fres;
+    }
+    let fog = 1.0 - exp(-max(d - 4.0, 0.0) * 0.08);
+    col = mix(col, bg, fog * 0.55);
+  }
+  return vec4<f32>(clamp(col, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+}
+`;
+        const mod = gpuDevice.createShaderModule({ code: wgsl });
+        const pipeline = gpuDevice.createRenderPipeline({
+          layout: "auto",
+          vertex: { module: mod, entryPoint: "vs" },
+          fragment: { module: mod, entryPoint: "fs", targets: [{ format: gpuFormat }] },
+          primitive: { topology: "triangle-list" },
+        });
+        const uniformBuf = gpuDevice.createBuffer({
+          size: 32,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        });
+        const sampler = gpuDevice.createSampler({ magFilter: "linear", minFilter: "linear" });
+        let texW = 2, texH = 2;
+        let vTex = gpuDevice.createTexture({
+          size: [texW, texH],
+          format: "rgba8unorm",
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+        });
+        let bindGroup = gpuDevice.createBindGroup({
+          layout: pipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: uniformBuf } },
+            { binding: 1, resource: vTex.createView() },
+            { binding: 2, resource: sampler },
+          ],
+        });
+
+        let dragging3d = false, lastX = 0, lastY = 0;
+        c3d.addEventListener("pointerdown", (e) => {
+          dragging3d = true; lastX = e.clientX; lastY = e.clientY;
+          c3d.setPointerCapture(e.pointerId);
+        });
+        c3d.addEventListener("pointermove", (e) => {
+          if (!dragging3d) return;
+          space3d.yaw -= (e.clientX - lastX) * 0.008;
+          space3d.pitch = Math.max(-0.45, Math.min(1.15, space3d.pitch + (e.clientY - lastY) * 0.006));
+          lastX = e.clientX; lastY = e.clientY;
+        });
+        c3d.addEventListener("pointerup", () => { dragging3d = false; });
+        c3d.addEventListener("wheel", (e) => {
+          e.preventDefault();
+          space3d.dist = Math.max(1.8, Math.min(9.0, space3d.dist + e.deltaY * 0.004));
+        }, { passive: false });
+        c3d.addEventListener("dblclick", () => {
+          space3d.yaw = 0.42; space3d.pitch = 0.24; space3d.dist = 3.8;
+        });
+
+        const uData = new Float32Array(8);
+        function render3D() {
+          if (space3d.viewMode === 1) {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = Math.max(64, Math.floor((c3d.clientWidth || 400) * dpr));
+            const h = Math.max(64, Math.floor((c3d.clientHeight || 400) * dpr));
+            if (c3d.width !== w || c3d.height !== h) { c3d.width = w; c3d.height = h; }
+
+            let hasTex = 0.0;
+            const srcEl = (liveFrame.style.display === "block" && liveFrame.complete && liveFrame.naturalWidth > 0)
+              ? liveFrame
+              : (bgVideo.readyState >= 2 && bgVideo.videoWidth > 0 ? bgVideo : null);
+            if (srcEl) {
+              const sw = srcEl.videoWidth || srcEl.naturalWidth;
+              const sh = srcEl.videoHeight || srcEl.naturalHeight;
+              if (sw > 0 && sh > 0) {
+                if (sw !== texW || sh !== texH) {
+                  vTex.destroy();
+                  texW = sw; texH = sh;
+                  vTex = gpuDevice.createTexture({
+                    size: [texW, texH],
+                    format: "rgba8unorm",
+                    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+                  });
+                  bindGroup = gpuDevice.createBindGroup({
+                    layout: pipeline.getBindGroupLayout(0),
+                    entries: [
+                      { binding: 0, resource: { buffer: uniformBuf } },
+                      { binding: 1, resource: vTex.createView() },
+                      { binding: 2, resource: sampler },
+                    ],
+                  });
+                }
+                try {
+                  gpuDevice.queue.copyExternalImageToTexture({ source: srcEl }, { texture: vTex }, [texW, texH]);
+                  hasTex = 1.0;
+                } catch (_) {}
+              }
+            }
+
+            const dur = (compData && compData.duration) || bgVideo.duration || 63.1;
+            const curT = !bgVideo.paused && latestMediaTime >= 0 ? latestMediaTime : (bgVideo.currentTime || 0);
+            uData[0] = space3d.yaw;
+            uData[1] = space3d.pitch;
+            uData[2] = space3d.dist;
+            uData[3] = space3d.sceneMode;
+            uData[4] = curT;
+            uData[5] = w / h;
+            uData[6] = hasTex;
+            uData[7] = Math.max(0, Math.min(1, curT / Math.max(1, dur)));
+            gpuDevice.queue.writeBuffer(uniformBuf, 0, uData);
+
+            const enc = gpuDevice.createCommandEncoder();
+            const pass = enc.beginRenderPass({
+              colorAttachments: [{
+                view: ctx3d.getCurrentTexture().createView(),
+                clearValue: { r: 0.05, g: 0.07, b: 0.12, a: 1.0 },
+                loadOp: "clear",
+                storeOp: "store",
+              }],
+            });
+            pass.setPipeline(pipeline);
+            pass.setBindGroup(0, bindGroup);
+            pass.draw(3);
+            pass.end();
+            gpuDevice.queue.submit([enc.finish()]);
+          }
+          requestAnimationFrame(render3D);
+        }
+        space3d.ready = true;
+        requestAnimationFrame(render3D);
+      }
+
+      async function init() {
+        if (!navigator.gpu) {
+          console.error("WebGPU not supported in this browser");
+          return;
+        }
+
+        const adapter = await navigator.gpu.requestAdapter();
+        if (!adapter) {
+          console.error("Failed to get WebGPU adapter");
+          return;
+        }
+
+        device = await adapter.requestDevice();
+        queue = device.queue;
+        device.addEventListener("uncapturederror", (event) => {
+          console.error("[Gooey] WebGPU:", event.error.message);
+        });
+
+        context = canvas.getContext("webgpu");
+        format = navigator.gpu.getPreferredCanvasFormat();
+        context.configure({ device, format, alphaMode: "premultiplied" });
+
+        const response = await fetch("app.wasm");
+        if (!response.ok) {
+          throw new Error(
+            `Failed to load ${response.url}: HTTP ${response.status} ${response.statusText}. ` +
+              "Serve the generated zig-out/web directory, not the source web directory.",
+          );
+        }
+        const wasmBytes = await response.arrayBuffer();
+        const { instance } = await WebAssembly.instantiate(wasmBytes, {
+          env,
+          a11y,
+        });
+        wasmInstance = instance;
+
+        console.log("[JS] About to call wasmInstance.exports.init()...");
+        console.log(
+          "[JS] WASM memory size:",
+          wasmInstance.exports.memory?.buffer?.byteLength || "unknown",
+        );
+        try {
+          await document.fonts.load('800 32px "Freesentation8"');
+          await document.fonts.ready;
+          wasmInstance.exports.init();
+          console.log("[JS] init() completed successfully");
+        } catch (e) {
+          console.error("[JS] init() threw error:", e);
+          console.error("[JS] Error stack:", e.stack);
+          throw e;
+        }
+
+        initKeyboard();
+        initScroll();
+        initMouse();
+        initComposition();
+
+        bgVideo.currentTime = 6.5;
+        latestMediaTime = 6.5;
+        positionVideo();
+        bgVideo.addEventListener("seeked", () => {
+          latestMediaTime = bgVideo.currentTime;
+        });
+        bgVideo.addEventListener("loadeddata", () => {
+          latestMediaTime = bgVideo.currentTime;
+        });
+        if ("requestVideoFrameCallback" in HTMLVideoElement.prototype) {
+          const onVideoFrame = (_now, meta) => {
+            latestMediaTime = meta.mediaTime;
+            bgVideo.requestVideoFrameCallback(onVideoFrame);
+          };
+          bgVideo.requestVideoFrameCallback(onVideoFrame);
+        }
+        initMidiTimeline();
+        initWebGPU3D(device, format);
+      }
+
+      let compData = null;
+      async function loadCompData() {
+        try {
+          const r = await fetch("/api/comp");
+          const d = await r.json();
+          if (d.ok) {
+            compData = d.comp;
+            renderSubEditor();
+          }
+        } catch (_) {}
+      }
+
+      function renderSubEditor() {
+        const box = document.getElementById("subEditor");
+        if (!box || !compData || !compData.clips) return;
+        const subs = compData.clips.filter((c) => c.kind === "subtitle");
+        box.innerHTML = `<div style="font-size:12px;color:#e0fab0;font-weight:800;">자막 전체 편집 (${subs.length}개) · MP4 드롭 가능</div>`;
+        subs.forEach((c, idx) => {
+          const isGold = c.fg && c.fg[2] < 0.6;
+          const card = document.createElement("div");
+          card.className = "sub-card";
+          const l2 = c.hl || c.sub || "";
+          card.innerHTML = `
+            <div class="sub-head">
+              <span style="color:${isGold ? "#ffd966" : "#e0fab0"};cursor:pointer;">#${idx + 1} ${isGold ? "리포터" : "코치"} · ${c.start}s (${c.duration}s)</span>
+              <button class="sub-btn">적용</button>
+            </div>
+            <input class="in1" value="${(c.text || "").replace(/"/g, "&quot;")}" placeholder="1줄 자막" />
+            <input class="in2" value="${l2.replace(/"/g, "&quot;")}" placeholder="2줄 자막 (선택)" />
+          `;
+          const in1 = card.querySelector(".in1");
+          const in2 = card.querySelector(".in2");
+          const btn = card.querySelector(".sub-btn");
+          const headSpan = card.querySelector("span");
+          headSpan.addEventListener("click", () => {
+            liveFrame.style.display = "none";
+            bgVideo.currentTime = c.start + 0.2;
+          });
+          const apply = async () => {
+            bgVideo.pause();
+            showToast(`#${idx + 1} 자막 적용 중...`);
+            const r = await fetch("/api/edit_sub_idx", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ sub_idx: idx, text: in1.value, line2: in2.value }),
+            });
+            const d = await r.json();
+            if (d.ok) {
+              bgVideo.currentTime = d.t;
+              liveFrame.src = d.url;
+              liveFrame.style.display = "block";
+              loadCompData();
+              showToast(`#${idx + 1} 자막 60ms 실물 반영 완료!`, 1600);
+            }
+          };
+          btn.addEventListener("click", apply);
+          in1.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
+          in2.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
+          box.appendChild(card);
+        });
+      }
+
+      window.addEventListener("dragover", (e) => { e.preventDefault(); });
+      window.addEventListener("drop", async (e) => {
+        e.preventDefault();
+        const file = e.dataTransfer?.files?.[0];
+        if (!file || !file.type.startsWith("video/")) return;
+        bgVideo.pause();
+        showToast("드롭된 영상 → 전사 → AI CLI → motion_ui.exe 굽는 중...");
+        const r = await fetch("/api/ingest_video", {
+          method: "POST",
+          headers: { "Content-Type": "video/mp4", "X-Filename": encodeURIComponent(file.name) },
+          body: await file.arrayBuffer(),
+        });
+        const d = await r.json();
+        if (d.ok) {
+          liveFrame.style.display = "none";
+          bgVideo.src = d.url;
+          bgVideo.load();
+          bgVideo.currentTime = 1.5;
+          loadCompData();
+          showToast(`AI(${d.ai_engine}) 분석 & 실제 굽기 완료!`, 3500);
+        } else showToast("인제스트 오류: " + (d.error || ""), 4000);
+      });
+      function findCompSubAt(t) {
+        if (!compData || !compData.clips) return null;
+        const subs = compData.clips.filter((c) => c.kind === "subtitle");
+        for (const c of subs) if (t >= c.start && t <= c.start + c.duration) return c;
+        return subs.sort((a, b) => Math.abs((a.start + a.duration / 2) - t) - Math.abs((b.start + b.duration / 2) - t))[0] || null;
+      }
+
+      function initMidiTimeline() {
+        const mc = document.getElementById("midiCanvas");
+        const mctx = mc.getContext("2d");
+        const LABEL_W = 78;
+        let dragging = false;
+        let dragClipStartSec = 0;
+        let dragOrigSec = 0;
+        let dragDeltaSec = 0;
+        let isClipDrag = false;
+
+        loadCompData();
+        function xToSec(clientX) {
+          const rect = mc.getBoundingClientRect();
+          const dur = (compData && compData.duration) || bgVideo.duration || 63.1;
+          const frac = Math.max(0, Math.min(1, (clientX - rect.left - LABEL_W) / Math.max(1, rect.width - LABEL_W - 12)));
+          return frac * dur;
+        }
+        function scrubTo(clientX) {
+          const sec = xToSec(clientX);
+          liveFrame.style.display = "none";
+          latestMediaTime = sec;
+          bgVideo.currentTime = sec;
+        }
+        mc.addEventListener("pointerdown", (e) => {
+          const rect = mc.getBoundingClientRect();
+          const localY = e.clientY - rect.top;
+          dragging = true;
+          mc.setPointerCapture(e.pointerId);
+          if (e.shiftKey && localY >= 30 && localY <= 68) {
+            isClipDrag = true;
+            dragOrigSec = xToSec(e.clientX);
+            dragClipStartSec = dragOrigSec;
+            dragDeltaSec = 0;
+            bgVideo.pause();
+          } else {
+            isClipDrag = false;
+            scrubTo(e.clientX);
+          }
+        });
+        mc.addEventListener("pointermove", (e) => {
+          if (!dragging) return;
+          if (isClipDrag) {
+            dragDeltaSec = Math.round((xToSec(e.clientX) - dragOrigSec) * 10) / 10;
+            showToast(`자막 이동: ${dragDeltaSec >= 0 ? "+" : ""}${dragDeltaSec.toFixed(1)}s (놓으면 반영)`);
+          } else {
+            scrubTo(e.clientX);
+          }
+        });
+        mc.addEventListener("pointerup", () => {
+          if (dragging && isClipDrag && Math.abs(dragDeltaSec) >= 0.05) {
+            const t = dragClipStartSec;
+            const ds = dragDeltaSec;
+            fetch("/api/nudge_timing", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ t, d_start: ds, d_dur: 0 }),
+            })
+              .then((r) => r.json())
+              .then((d) => {
+                if (d.ok) {
+                  liveFrame.src = d.url;
+                  liveFrame.style.display = "block";
+                  loadCompData();
+                  showToast(`자막 타이밍 ${ds >= 0 ? "+" : ""}${ds.toFixed(1)}s 반영 완료`, 1800);
+                }
+              });
+          }
+          dragging = false;
+          isClipDrag = false;
+        });
+        mc.addEventListener("dblclick", (e) => {
+          scrubTo(e.clientX);
+          env.js_edit_sub_text();
+        });
+        window.addEventListener("keydown", (e) => {
+          if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+          if (e.code === "Space") { e.preventDefault(); env.js_video_toggle(); }
+          else if (e.code === "ArrowLeft") { e.preventDefault(); env.js_video_seek(Math.max(0, (bgVideo.currentTime || 0) - 1)); }
+          else if (e.code === "ArrowRight") { e.preventDefault(); env.js_video_seek((bgVideo.currentTime || 0) + 1); }
+        });
+
+        function drawMidi() {
+          const dpr = window.devicePixelRatio || 1;
+          const w = mc.clientWidth || 1000;
+          const h = mc.clientHeight || 164;
+          if (mc.width !== Math.round(w * dpr) || mc.height !== Math.round(h * dpr)) {
+            mc.width = Math.round(w * dpr);
+            mc.height = Math.round(h * dpr);
+          }
+          mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          mctx.clearRect(0, 0, w, h);
+
+          const dur = (compData && compData.duration) || bgVideo.duration || 63.1;
+          const trackW = Math.max(100, w - LABEL_W - 12);
+          const secToX = (s) => LABEL_W + (s / dur) * trackW;
+
+          // Ruler
+          mctx.fillStyle = "#1e2030";
+          mctx.fillRect(0, 0, w, 24);
+          mctx.fillStyle = "#939ab7";
+          mctx.font = '700 11px "Freesentation8", sans-serif';
+          for (let s = 0; s <= dur; s += 5) {
+            const x = secToX(s);
+            mctx.fillStyle = "rgba(255,255,255,0.08)";
+            mctx.fillRect(x, 24, 1, h - 24);
+            mctx.fillStyle = "#939ab7";
+            mctx.fillText(`${s}s`, x + 3, 16);
+          }
+
+          const rows = [
+            { y: 30, h: 38, lbl: "CH1 SUB", col: "#ffd966" },
+            { y: 74, h: 38, lbl: "CH2 CHP", col: "#a6e3a1" },
+            { y: 118, h: 38, lbl: "CH3 3D/FX", col: "#89dceb" },
+          ];
+          for (const r of rows) {
+            mctx.fillStyle = "rgba(255,255,255,0.03)";
+            mctx.fillRect(LABEL_W, r.y, trackW, r.h);
+            mctx.fillStyle = r.col;
+            mctx.font = '700 12px "Freesentation8", sans-serif';
+            mctx.fillText(r.lbl, 12, r.y + 23);
+          }
+
+          if (compData && compData.clips) {
+            // CH3 Poster
+            const px0 = secToX(0), px1 = secToX(2.95);
+            mctx.fillStyle = "rgba(137,220,235,0.35)";
+            mctx.fillRect(px0, 122, Math.max(8, px1 - px0 - 2), 30);
+            mctx.fillStyle = "#e0f7ff";
+            mctx.font = '700 10px "Freesentation8", sans-serif';
+            mctx.fillText("포스터", px0 + 4, 141);
+
+            for (const c of compData.clips) {
+              const x0 = secToX(c.start || 0);
+              const bw = Math.max(6, secToX((c.start || 0) + (c.duration || 1)) - x0 - 2);
+              if (c.kind === "subtitle") {
+                const isGold = c.fg && c.fg[2] < 0.6;
+                mctx.fillStyle = isGold ? "rgba(255,217,102,0.78)" : "rgba(224,250,176,0.78)";
+                mctx.fillRect(x0, 34, bw, 30);
+                if (bw > 28) {
+                  mctx.fillStyle = "#181926";
+                  mctx.fillText((c.text || "").slice(0, Math.floor(bw / 10)), x0 + 4, 53);
+                }
+              } else if (c.kind === "quote") {
+                mctx.fillStyle = "rgba(166,227,161,0.72)";
+                mctx.fillRect(x0, 78, bw, 30);
+                if (bw > 24) {
+                  mctx.fillStyle = "#181926";
+                  mctx.fillText((c.text || "").slice(0, Math.floor(bw / 9)), x0 + 4, 97);
+                }
+              } else if (c.kind === "topbar" || c.kind === "cta") {
+                mctx.fillStyle = c.kind === "cta" ? "rgba(203,166,247,0.78)" : "rgba(137,220,235,0.22)";
+                mctx.fillRect(x0, 122, bw, 30);
+                if (bw > 30) {
+                  mctx.fillStyle = "#eef6ff";
+                  mctx.fillText(c.kind === "cta" ? "CTA" : (c.text || "TOPBAR").slice(0, 16), x0 + 4, 141);
+                }
+              }
+            }
+          }
+
+          // Playhead
+          const curT = !bgVideo.paused && latestMediaTime >= 0 ? latestMediaTime : (bgVideo.currentTime || 0);
+          const phX = secToX(curT);
+          mctx.fillStyle = "#f38ba8";
+          mctx.fillRect(phX - 1, 0, 2, h);
+          mctx.beginPath();
+          mctx.moveTo(phX - 6, 0);
+          mctx.lineTo(phX + 6, 0);
+          mctx.lineTo(phX, 9);
+          mctx.closePath();
+          mctx.fill();
+
+          requestAnimationFrame(drawMidi);
+        }
+        requestAnimationFrame(drawMidi);
+      }
+
+      init().catch((err) => {
+        console.error(err);
+      });
+    </script>
+  </body>
+</html>
