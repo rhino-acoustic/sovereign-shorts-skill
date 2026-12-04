@@ -216,6 +216,7 @@
     <div id="toast"></div>
     <input id="logoFileInput" type="file" accept="image/png,image/webp" style="display:none" />
     <input id="videoFileInput" type="file" accept="video/mp4,video/quicktime,video/*" style="display:none" />
+    <input id="compImportInput" type="file" accept=".html,.htm,.tsx,.jsx" style="display:none" />
     <div id="container">
       <canvas id="canvas" width="800" height="600"></canvas>
       <input
@@ -2527,6 +2528,27 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
           actCard.appendChild(row);
           box.appendChild(actCard);
 
+          const brCard = document.createElement("div");
+          brCard.className = "sub-card";
+          brCard.innerHTML = `<div class="sub-head"><span style="color:#89dceb;font-weight:800;">🔄 HyperFrames · Remotion 브리지</span><span>양방향</span></div>`;
+          const brRow = document.createElement("div");
+          brRow.style.cssText = "display:flex;gap:5px;flex-wrap:wrap;margin-top:4px;";
+          const bHf = document.createElement("button");
+          bHf.className = "sub-btn";
+          bHf.textContent = "📤 HF HTML";
+          bHf.addEventListener("click", () => { window.location.href = "/api/os/export/hyperframes"; });
+          const bRem = document.createElement("button");
+          bRem.className = "sub-btn";
+          bRem.textContent = "📤 Remotion TSX";
+          bRem.addEventListener("click", () => { window.location.href = "/api/os/export/remotion"; });
+          const bImp = document.createElement("button");
+          bImp.className = "sub-btn";
+          bImp.textContent = "📥 불러오기";
+          bImp.addEventListener("click", () => { document.getElementById("compImportInput")?.click(); });
+          brRow.append(bHf, bRem, bImp);
+          brCard.appendChild(brRow);
+          box.appendChild(brCard);
+
           const engCard = document.createElement("div");
           engCard.className = "sub-card";
           const entries = Object.entries(d.engines || {});
@@ -2565,6 +2587,25 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
         bgVideo.play().catch(() => {});
         positionVideo();
         showToast("RTMW3D-X 133관절 GPU 3D 모션캡처 프리뷰 (45 FPS)", 2400);
+      });
+      document.getElementById("compImportInput")?.addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        showToast("HyperFrames / Remotion 파싱 → Sovereign DX11 GPU 렌더 중...");
+        try {
+          const r = await fetch("/api/os/import_comp", {
+            method: "POST",
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+            body: await file.text(),
+          });
+          const d = await r.json();
+          if (d.ok) {
+            liveFrame.src = d.url;
+            liveFrame.style.display = "block";
+            showToast(`${d.format.toUpperCase()} 임포트 완료 (${d.clips}클립 · DX11 GPU)`, 2600);
+          } else showToast("임포트 오류: " + (d.error || ""), 3500);
+        } catch (err) { showToast("임포트 실패: " + err, 3500); }
+        e.target.value = "";
       });
       document.getElementById("btnOsKernel")?.addEventListener("click", () => openOsKernelDashboard());
 

@@ -705,6 +705,18 @@ fn handleClient(state: *ServerState, stream: std.Io.net.Stream) void {
             };
             return;
         }
+        if (std.mem.eql(u8, req.path, "/api/os/export/hyperframes")) {
+            handleExportHyperFrames(state, &sw, alloc) catch {
+                sendJson(&sw, "500 Internal Server Error", "{\"ok\":false,\"error\":\"export_hf_failed\"}") catch {};
+            };
+            return;
+        }
+        if (std.mem.eql(u8, req.path, "/api/os/export/remotion")) {
+            handleExportRemotion(state, &sw, alloc) catch {
+                sendJson(&sw, "500 Internal Server Error", "{\"ok\":false,\"error\":\"export_remotion_failed\"}") catch {};
+            };
+            return;
+        }
         if (std.mem.eql(u8, req.path, "/api/comp")) {
             state.state_mu.lockUncancelable(state.io);
             const raw = std.Io.Dir.cwd().readFileAlloc(state.io, state.compPath(), alloc, .limited(4 * 1024 * 1024)) catch {
@@ -790,6 +802,12 @@ fn handleClient(state: *ServerState, stream: std.Io.net.Stream) void {
         if (std.mem.eql(u8, req.path, "/api/ingest_video")) {
             handleIngestVideo(state, &sw, alloc, req.headers, req.body) catch {
                 sendJson(&sw, "500 Internal Server Error", "{\"ok\":false,\"error\":\"ingest_failed\"}") catch {};
+            };
+            return;
+        }
+        if (std.mem.eql(u8, req.path, "/api/os/import_comp")) {
+            handleImportComp(state, &sw, alloc, req.body) catch {
+                sendJson(&sw, "500 Internal Server Error", "{\"ok\":false,\"error\":\"import_comp_failed\"}") catch {};
             };
             return;
         }
@@ -937,6 +955,251 @@ fn handleClient(state: *ServerState, stream: std.Io.net.Stream) void {
     }
 
     sendJson(&sw, "404 Not Found", "{\"ok\":false,\"error\":\"not_found\"}") catch {};
+}
+
+fn sendDownload(sw: *std.Io.net.Stream.Writer, ctype: []const u8, filename: []const u8, body: []const u8) !void {
+    try sw.interface.print(
+        "HTTP/1.1 200 OK\r\nContent-Type: {s}\r\nContent-Disposition: attachment; filename=\"{s}\"\r\nContent-Length: {d}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        .{ ctype, filename, body.len },
+    );
+    try sw.interface.writeAll(body);
+    try sw.interface.flush();
+}
+
+fn handleExportHyperFrames(state: *ServerState, sw: *std.Io.net.Stream.Writer, alloc: std.mem.Allocator) !void {
+    state.state_mu.lockUncancelable(state.io);
+    var cp_b: [512]u8 = undefined;
+    const cp = copySlice(&cp_b, state.compPath());
+    state.state_mu.unlock(state.io);
+
+    const raw = try std.Io.Dir.cwd().readFileAlloc(state.io, cp, alloc, .limited(4 * 1024 * 1024));
+    defer alloc.free(raw);
+    var parsed = try std.json.parseFromSlice(std.json.Value, alloc, raw, .{});
+    defer parsed.deinit();
+    const root = parsed.value.object;
+    const w = jsonInt(root.get("width") orelse .{ .integer = 1080 }, 1080);
+    const h = jsonInt(root.get("height") orelse .{ .integer = 1920 }, 1920);
+    const fps = jsonInt(root.get("fps") orelse .{ .integer = 30 }, 30);
+    const dur = jsonFloat(root.get("duration") orelse .{ .float = 60.0 }, 60.0);
+
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(alloc);
+    try out.print(alloc,
+        \\<!doctype html>
+        \\<html lang="ko">
+        \\<head>
+        \\  <meta charset="utf-8" />
+        \\  <title>Sovereign Export — HyperFrames Composition</title>
+        \\  <style>
+        \\    @font-face {{ font-family: "Freesentation8"; src: url("./Freesentation-8ExtraBold.ttf") format("truetype"); font-weight: 800; }}
+        \\    html, body {{ margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; font-family: "Freesentation8", sans-serif; }}
+        \\    #root {{ position: relative; width: 100%; height: 100%; }}
+        \\    .clip {{ position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }}
+        \\    .clip-inner {{ color: #fff; text-align: center; text-shadow: 0 6px 20px rgba(0,0,0,0.75); }}
+        \\  </style>
+        \\</head>
+        \\<body>
+        \\  <div id="root" data-composition-id="sovereign-main" data-width="{d}" data-height="{d}" data-fps="{d}" data-duration="{d:.2}">
+        \\
+    , .{ w, h, fps, dur });
+
+    if (root.get("clips")) |cv| {
+        if (cv == .array) {
+            for (cv.array.items, 0..) |item, idx| {
+                if (item != .object) continue;
+                const co = item.object;
+                const kind = if (co.get("kind")) |v| (if (v == .string) v.string else "subtitle") else "subtitle";
+                const st = jsonFloat(co.get("start") orelse .{ .float = 0.0 }, 0.0);
+                const du = jsonFloat(co.get("duration") orelse .{ .float = 2.0 }, 2.0);
+                const y = jsonInt(co.get("y") orelse .{ .integer = 1120 }, 1120);
+                const sz = jsonInt(co.get("size") orelse .{ .integer = 60 }, 60);
+                const txt = if (co.get("text")) |v| (if (v == .string) v.string else "") else "";
+                const hl = if (co.get("hl")) |v| (if (v == .string) v.string else "") else "";
+                const track: i32 = if (std.mem.eql(u8, kind, "subtitle")) 1 else if (std.mem.eql(u8, kind, "topbar")) 2 else 3;
+                try out.print(alloc, "    <div id=\"sovereign-main-c{d}\" class=\"clip\" data-kind=\"{s}\" data-start=\"{d:.2}\" data-duration=\"{d:.2}\" data-track-index=\"{d}\"><div class=\"clip-inner\" style=\"position:absolute;top:{d}px;font-size:{d}px;\">{s}", .{
+                    idx, kind, st, du, track, y, sz, txt,
+                });
+                if (hl.len > 0) try out.print(alloc, " | {s}", .{hl});
+                try out.appendSlice(alloc, "</div></div>\n");
+            }
+        }
+    }
+
+    try out.appendSlice(alloc,
+        \\  </div>
+        \\  <script>
+        \\    window.__timelines = window.__timelines || {};
+        \\    if (window.gsap) { window.__timelines["sovereign-main"] = window.gsap.timeline({ paused: true }); }
+        \\  </script>
+        \\</body>
+        \\</html>
+        \\
+    );
+    try sendDownload(sw, "text/html; charset=utf-8", "hyperframes_index.html", out.items);
+}
+
+fn handleExportRemotion(state: *ServerState, sw: *std.Io.net.Stream.Writer, alloc: std.mem.Allocator) !void {
+    state.state_mu.lockUncancelable(state.io);
+    var cp_b: [512]u8 = undefined;
+    const cp = copySlice(&cp_b, state.compPath());
+    state.state_mu.unlock(state.io);
+
+    const raw = try std.Io.Dir.cwd().readFileAlloc(state.io, cp, alloc, .limited(4 * 1024 * 1024));
+    defer alloc.free(raw);
+    var parsed = try std.json.parseFromSlice(std.json.Value, alloc, raw, .{});
+    defer parsed.deinit();
+    const root = parsed.value.object;
+    const w = jsonInt(root.get("width") orelse .{ .integer = 1080 }, 1080);
+    const h = jsonInt(root.get("height") orelse .{ .integer = 1920 }, 1920);
+    const fps = jsonInt(root.get("fps") orelse .{ .integer = 30 }, 30);
+    const dur = jsonFloat(root.get("duration") orelse .{ .float = 60.0 }, 60.0);
+    const total_f: i64 = @max(30, @as(i64, @intFromFloat(@round(dur * @as(f64, @floatFromInt(fps))))));
+
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(alloc);
+    try out.print(alloc,
+        \\import React from "react";
+        \\import {{ AbsoluteFill, Composition, Sequence }} from "remotion";
+        \\
+        \\export const SovereignMain: React.FC = () => {{
+        \\  return (
+        \\    <AbsoluteFill style={{{{ backgroundColor: "#000", fontFamily: "Freesentation 8, sans-serif" }}}}>
+        \\
+    , .{});
+
+    if (root.get("clips")) |cv| {
+        if (cv == .array) {
+            for (cv.array.items) |item| {
+                if (item != .object) continue;
+                const co = item.object;
+                const st = jsonFloat(co.get("start") orelse .{ .float = 0.0 }, 0.0);
+                const du = jsonFloat(co.get("duration") orelse .{ .float = 2.0 }, 2.0);
+                const sf: i64 = @max(0, @as(i64, @intFromFloat(@round(st * @as(f64, @floatFromInt(fps))))));
+                const df: i64 = @max(1, @as(i64, @intFromFloat(@round(du * @as(f64, @floatFromInt(fps))))));
+                const y = jsonInt(co.get("y") orelse .{ .integer = 1120 }, 1120);
+                const sz = jsonInt(co.get("size") orelse .{ .integer = 60 }, 60);
+                const txt = if (co.get("text")) |v| (if (v == .string) v.string else "") else "";
+                const hl = if (co.get("hl")) |v| (if (v == .string) v.string else "") else "";
+                try out.print(alloc, "      <Sequence from={{{d}}} durationInFrames={{{d}}}><div style={{{{ position: \"absolute\", top: {d}, width: \"100%\", textAlign: \"center\", color: \"#fff\", fontSize: {d} }}}}>{s}", .{
+                    sf, df, y, sz, txt,
+                });
+                if (hl.len > 0) try out.print(alloc, " | {s}", .{hl});
+                try out.appendSlice(alloc, "</div></Sequence>\n");
+            }
+        }
+    }
+
+    try out.print(alloc,
+        \\    </AbsoluteFill>
+        \\  );
+        \\}};
+        \\
+        \\export const SovereignRoot: React.FC = () => (
+        \\  <Composition id="SovereignMain" component={{SovereignMain}} durationInFrames={{{d}}} fps={{{d}}} width={{{d}}} height={{{d}}} />
+        \\);
+        \\
+    , .{ total_f, fps, w, h });
+    try sendDownload(sw, "text/plain; charset=utf-8", "SovereignComp.tsx", out.items);
+}
+
+fn findAttrFloat(slice: []const u8, key: []const u8, default: f64) f64 {
+    const idx = std.mem.indexOf(u8, slice, key) orelse return default;
+    var p = idx + key.len;
+    while (p < slice.len and (slice[p] == '"' or slice[p] == '\'' or slice[p] == '{' or slice[p] == ' ')) : (p += 1) {}
+    var e = p;
+    while (e < slice.len and ((slice[e] >= '0' and slice[e] <= '9') or slice[e] == '.' or slice[e] == '-')) : (e += 1) {}
+    if (e <= p) return default;
+    return std.fmt.parseFloat(f64, slice[p..e]) catch default;
+}
+
+fn stripTags(alloc: std.mem.Allocator, html: []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var in_tag = false;
+    for (html) |ch| {
+        if (ch == '<') {
+            in_tag = true;
+            continue;
+        }
+        if (ch == '>') {
+            in_tag = false;
+            continue;
+        }
+        if (!in_tag and ch != '\r' and ch != '\n' and ch != '"' and ch != '\\') {
+            try out.append(alloc, ch);
+        }
+    }
+    return out.toOwnedSlice(alloc);
+}
+
+fn handleImportComp(state: *ServerState, sw: *std.Io.net.Stream.Writer, alloc: std.mem.Allocator, body: []const u8) !void {
+    const is_hf = std.mem.indexOf(u8, body, "data-start=") != null;
+    const is_rem = std.mem.indexOf(u8, body, "<Sequence") != null;
+    if (!is_hf and !is_rem) {
+        try sendJson(sw, "400 Bad Request", "{\"ok\":false,\"error\":\"unsupported_format_expected_hyperframes_or_remotion\"}");
+        return;
+    }
+
+    var comp_out: std.ArrayList(u8) = .empty;
+    defer comp_out.deinit(alloc);
+    try comp_out.appendSlice(alloc, "{\"width\":1080,\"height\":1920,\"fps\":30,\"duration\":63.0,\"shadow_px\":20,\"shadow_alpha\":0.64,\"grain\":0,\"depth_fx\":1,\"bg_line1\":\"SOVEREIGN\",\"bg_line2\":\"CANVAS\",\"bg_line3\":\"OS\",\"bg_size\":190,\"brand\":\"베가베리 러닝팀\",\"clips\":[\n");
+
+    var count: usize = 0;
+    var pos: usize = 0;
+    if (is_hf) {
+        while (std.mem.indexOfPos(u8, body, pos, "data-start=")) |hit| {
+            const seg_end = std.mem.indexOfPos(u8, body, hit, "</div></div>") orelse @min(body.len, hit + 400);
+            const seg = body[hit..seg_end];
+            const st = findAttrFloat(seg, "data-start=", 0.0);
+            const du = @max(0.4, findAttrFloat(seg, "data-duration=", 2.0));
+            const gt = std.mem.indexOf(u8, seg, ">") orelse 0;
+            const raw_txt = if (gt + 1 < seg.len) seg[gt + 1 ..] else "";
+            const clean = try stripTags(alloc, raw_txt);
+            defer alloc.free(clean);
+            const trimmed = std.mem.trim(u8, clean, " \t");
+            if (trimmed.len > 0) {
+                if (count > 0) try comp_out.appendSlice(alloc, ",\n");
+                try comp_out.print(alloc, "{{\"kind\":\"subtitle\",\"start\":{d:.2},\"duration\":{d:.2},\"enter_sec\":0.16,\"ease\":\"cubic_out\",\"slide_y\":8,\"y\":1120,\"size\":60,\"text\":\"{s}\",\"fg\":[1,1,1,1],\"accent\":[0.88,0.98,0.68,1]}}", .{
+                    st, du, trimmed,
+                });
+                count += 1;
+            }
+            pos = seg_end + 1;
+        }
+    } else {
+        while (std.mem.indexOfPos(u8, body, pos, "<Sequence")) |hit| {
+            const seg_end = std.mem.indexOfPos(u8, body, hit, "</Sequence>") orelse @min(body.len, hit + 400);
+            const seg = body[hit..seg_end];
+            const sf = findAttrFloat(seg, "from=", 0.0);
+            const df = @max(12.0, findAttrFloat(seg, "durationInFrames=", 60.0));
+            const st = sf / 30.0;
+            const du = df / 30.0;
+            const gt = std.mem.indexOf(u8, seg, ">") orelse 0;
+            const raw_txt = if (gt + 1 < seg.len) seg[gt + 1 ..] else "";
+            const clean = try stripTags(alloc, raw_txt);
+            defer alloc.free(clean);
+            const trimmed = std.mem.trim(u8, clean, " \t");
+            if (trimmed.len > 0) {
+                if (count > 0) try comp_out.appendSlice(alloc, ",\n");
+                try comp_out.print(alloc, "{{\"kind\":\"subtitle\",\"start\":{d:.2},\"duration\":{d:.2},\"enter_sec\":0.16,\"ease\":\"cubic_out\",\"slide_y\":8,\"y\":1120,\"size\":60,\"text\":\"{s}\",\"fg\":[1,1,1,1],\"accent\":[0.88,0.98,0.68,1]}}", .{
+                    st, du, trimmed,
+                });
+                count += 1;
+            }
+            pos = seg_end + 1;
+        }
+    }
+    try comp_out.appendSlice(alloc, "\n]}\n");
+
+    const imp_path = WORKSPACE ++ "\\out\\imported_comp.json";
+    try std.Io.Dir.cwd().writeFile(state.io, .{ .sub_path = imp_path, .data = comp_out.items });
+    state.render1f(195) catch {};
+    const resp = try std.fmt.allocPrint(alloc, "{{\"ok\":true,\"format\":\"{s}\",\"clips\":{d},\"saved\":\"out/imported_comp.json\",\"url\":\"./live_frame.bmp?v={d}\"}}", .{
+        if (is_hf) "hyperframes" else "remotion",
+        count,
+        nowMs(state.io),
+    });
+    defer alloc.free(resp);
+    try sendJson(sw, "200 OK", resp);
 }
 
 fn cmdExists(io: std.Io, name: []const u8) bool {
