@@ -31,14 +31,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\make_shorts.ps1 `
   1. 로고 PNG가 주어지면 `tools\crop_logo.ps1`로 불필요한 투명 여백을 정밀 크롭하고, 어두운 영상 배경용 순백+컬러악센트 버전(`assets\brand_logo_white.png`)을 자동 생성한다.
   2. `-QrUrl`이 주어지면 `tools\make_qr.ps1`로 실제 스캔 가능한 QR PNG(`assets\outro_qr.png`)를 생성한다.
   3. `ffmpeg`로 16kHz mono WAV를 추출하고 `kit-1202\subs.cmd`로 한국어 전사 + 화자 분리를 실행한다.
-  4. 전사 결과(TSV)를 바탕으로 `out\active.comp.json`을 생성한다(오프닝 3줄 포스터, 2.95s 본편 탑바 + 로고 페이드인, 인물소개 `bio` 자막 위치 병기→상승 핸드오프, 화자별 자막 색상 분리, 마지막 검은 엔드카드 + QR).
-  5. `bin\motion_ui.exe`로 `1080×1920 30fps h264_nvenc` 최종 MP4를 굽는다.
-  6. `-OpenStudio`가 켜져 있으면 `space.bat`으로 **Sovereign Space (Pure Zig 서버 + WebGPU 3D/2D 타임라인 편집기)**를 연다.
+  4. **`tools\audit_subs.ps1` 필수 검수 게이트**를 자동 실행한다(AI CLI 문맥·오타·어절 끊김 교정 + 조사/어미 시작·줄 길이·시간 겹침 결정론적 하드 검수 → `out\subs_audited.json` & `out\audit_report.json` 생성, 치명적 위반 시 렌더링 차단).
+  5. 검수를 통과한 `out\subs_audited.json`으로 `out\active.comp.json`을 생성한다(오프닝 3줄 포스터, 2.95s 본편 탑바 + 로고 페이드인, 인물소개 `bio` 자막 위치 병기→상승 핸드오프, 화자별 자막 색상 분리, 마지막 검은 엔드카드 + QR).
+  6. `bin\motion_ui.exe`로 `1080×1920 30fps h264_nvenc` 최종 MP4를 굽는다.
+  7. `-OpenStudio`가 켜져 있으면 `space.bat`으로 **Sovereign Space (Pure Zig 서버 + WebGPU 3D/2D 타임라인 편집기)**를 연다.
 
-### 3. AI의 자막·타이포 폴리싱 (필수!)
-**전사 TSV 원문을 그대로 최종 영상에 굽지 않는다.** AI(Claude/Gemini/Codex/Antigravity)는 `out\active.comp.json`을 열어:
-- 조사·어미(예: `"수 있게"`, `"게"`, `"을"`)로 시작하는 어색한 끊김을 자연스러운 한국어 어절·의미 단위로 교정한다.
-- 화자별 색상(메인 화자 순백/라임, 질문자 웜골드)과 인물소개(`bio` 핸드오프)를 확인한 뒤 1장 프리뷰 눈 검수 후 최종 재굽기한다:
+### 3. 영상 투입 전 프레임 눈 검수 & 자막 검수 게이트 (필수!)
+- **투입 전 프레임 1장 눈 검수:** 영상 경로가 불확실하거나 새 영상일 때 반드시 `ffmpeg`로 대표 프레임 1장을 추출해 눈으로 영상 주제를 확인한 뒤 파이프라인에 투입한다.
+- **전사 TSV 원문을 그대로 최종 영상에 굽지 않는다.** `make_shorts.ps1`는 `tools\audit_subs.ps1`를 기본 강제 실행하며, `out\audit_report.json`에서 AI 교정 diff와 `critical_errors == 0`을 확인한다.
+- 추가 미세 조정이 필요하면 `out\active.comp.json`을 수정한 뒤 1장 프리뷰 눈 검수 후 최종 재굽기한다:
 ```powershell
 # 1장 60ms 눈 검수
 .\bin\motion_ui.exe out\active.comp.json out\check_195.png --bg "<원본_영상>" --logo assets\brand_logo_white.png --logo-y 76 --logo-h 76 --logo-align center --qr assets\outro_qr.png 195

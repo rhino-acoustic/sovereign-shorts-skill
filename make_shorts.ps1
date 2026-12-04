@@ -1,4 +1,4 @@
-# make_shorts.ps1 — 1-Command Sovereign Shorts Pipeline (Zero-Dependency)
+﻿# make_shorts.ps1 — 1-Command Sovereign Shorts Pipeline (Zero-Dependency)
 param(
     [Parameter(Mandatory=$true)][string]$Video,
     [string]$Logo = "",
@@ -9,50 +9,102 @@ param(
     [string]$Title3 = "종결!",
     [string]$TopSub = "",
     [string]$TopTitle = "러닝 보강운동 종결",
+    [string]$Context = "",
+    [ValidateSet("auto","claude","gemini","none")][string]$AiCli = "auto",
     [string]$Out = "out\final_shorts.mp4",
+    [switch]$SkipAudit,
     [switch]$OpenStudio
 )
 $ErrorActionPreference = "Stop"
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[Console]::InputEncoding = $utf8NoBom
+[Console]::OutputEncoding = $utf8NoBom
+$OutputEncoding = $utf8NoBom
+
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $Root
 
 if (-not (Test-Path $Video)) { throw "Video not found: $Video" }
-if (-not (Test-Path "bin\motion_ui.exe")) { throw "bin\motion_ui.exe missing. Run .\install.ps1 first." }
-New-Item -ItemType Directory -Force -Path "out" | Out-Null
-New-Item -ItemType Directory -Force -Path "assets" | Out-Null
+
+# Resolve motion_ui.exe & kit-1202 (local skill folder first, then shared E:\interactions_models fallback)
+$motionBin = Join-Path $Root "bin\motion_ui.exe"
+$renderWorkDir = $Root
+if (-not (Test-Path $motionBin)) {
+    $fallbackBin = "E:\interactions_models\out_bin\bin\motion_ui.exe"
+    if (Test-Path $fallbackBin) {
+        $motionBin = $fallbackBin
+        if (-not (Test-Path (Join-Path $Root "models")) -and (Test-Path "c:\Users\BASEMENT_ADMIN\sovereign_studio\workspaces\interactions\models")) {
+            $renderWorkDir = "c:\Users\BASEMENT_ADMIN\sovereign_studio\workspaces\interactions"
+        }
+    } else {
+        throw "bin\motion_ui.exe missing. Run .\install.ps1 first."
+    }
+}
+
+$kitSubsCmd = Join-Path $Root "kit-1202\subs.cmd"
+if (-not (Test-Path $kitSubsCmd)) {
+    if ($env:KIT1202_DIR -and (Test-Path (Join-Path $env:KIT1202_DIR "subs.cmd"))) {
+        $kitSubsCmd = Join-Path $env:KIT1202_DIR "subs.cmd"
+    } elseif (Test-Path "E:\interactions_models\kit-1202\subs.cmd") {
+        $kitSubsCmd = "E:\interactions_models\kit-1202\subs.cmd"
+    } else {
+        $kitSubsCmd = ""
+    }
+}
+
+New-Item -ItemType Directory -Force -Path (Join-Path $Root "out") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $Root "assets") | Out-Null
 
 # 1. Logo crop & white conversion
 $logoArg = @()
 if ($Logo -and (Test-Path $Logo)) {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File "tools\crop_logo.ps1" -InputPng $Logo -OutOrig "assets\brand_logo_orig.png" -OutWhite "assets\brand_logo_white.png"
-    $logoArg = @("--logo", "assets\brand_logo_white.png", "--logo-y", "76", "--logo-h", "76", "--logo-align", "center")
-} elseif (Test-Path "assets\vegabery_run_logo_white.png") {
-    $logoArg = @("--logo", "assets\vegabery_run_logo_white.png", "--logo-y", "76", "--logo-h", "76", "--logo-align", "center")
+    $origLogo = Join-Path $Root "assets\brand_logo_orig.png"
+    $whiteLogo = Join-Path $Root "assets\brand_logo_white.png"
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root "tools\crop_logo.ps1") -InputPng $Logo -OutOrig $origLogo -OutWhite $whiteLogo
+    $logoArg = @("--logo", $whiteLogo, "--logo-y", "76", "--logo-h", "76", "--logo-align", "center")
+} elseif (Test-Path (Join-Path $Root "assets\vegabery_run_logo_white.png")) {
+    $logoArg = @("--logo", (Join-Path $Root "assets\vegabery_run_logo_white.png"), "--logo-y", "76", "--logo-h", "76", "--logo-align", "center")
 }
 
 # 2. QR PNG generation
 $qrArg = @()
 if ($QrUrl) {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File "tools\make_qr.ps1" -Url $QrUrl -OutPng "assets\outro_qr.png"
-    if (Test-Path "assets\outro_qr.png") { $qrArg = @("--qr", "assets\outro_qr.png") }
+    $qrOut = Join-Path $Root "assets\outro_qr.png"
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root "tools\make_qr.ps1") -Url $QrUrl -OutPng $qrOut
+    if (Test-Path $qrOut) { $qrArg = @("--qr", $qrOut) }
 }
 
 # 3. Extract 16kHz WAV & Run kit-1202 STT
-$wav = "out\audio_16k.wav"
-$tsv = "out\audio_16k.subs.tsv"
+$wav = Join-Path $Root "out\audio_16k.wav"
+$tsv = Join-Path $Root "out\audio_16k.subs.tsv"
 & ffmpeg -y -v error -i $Video -vn -ac 1 -ar 16000 $wav
-if (Test-Path "kit-1202\subs.cmd") {
-    & cmd.exe /c "kit-1202\subs.cmd" $wav
+if ($kitSubsCmd) {
+    Write-Host "[stt] $kitSubsCmd $wav" -ForegroundColor Cyan
+    & cmd.exe /c "`"$kitSubsCmd`" `"$wav`""
 }
 
-# 4. Probe duration
+# 4. Subtitle Audit & Correction Gate (AI CLI + Deterministic Hard Gate)
+$auditedJson = Join-Path $Root "out\subs_audited.json"
+$auditReport = Join-Path $Root "out\audit_report.json"
+if (-not $Context) { $Context = "$Team $TopTitle" }
+
+if ((Test-Path $tsv) -and (-not $SkipAudit)) {
+    Write-Host "[audit] Running mandatory subtitle audit gate..." -ForegroundColor Cyan
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root "tools\audit_subs.ps1") `
+        -TsvPath $tsv -OutJsonPath $auditedJson -ReportPath $auditReport -Context $Context -AiCli $AiCli
+    if ($LASTEXITCODE -ne 0) {
+        throw "Subtitle audit gate failed. Inspect $auditReport"
+    }
+}
+
+# 5. Probe duration
 $durStr = (& ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 $Video).Trim()
 $dur = [math]::Max(5.0, [math]::Round([double]$durStr, 2))
 $topDur = [math]::Max(2.0, [math]::Round($dur - 4.8 - 2.95, 2))
 $ctaStart = [math]::Max(3.5, [math]::Round($dur - 4.8, 2))
 if (-not $TopSub) { $TopSub = "$Team · 트레이닝" }
 
-# 5. Build comp.json
+# 6. Build comp.json
 $clips = New-Object System.Collections.ArrayList
 [void]$clips.Add([ordered]@{
     kind="topbar"; start=2.95; duration=$topDur; enter_sec=0.55; exit_sec=0.5; ease="cubic_out";
@@ -60,7 +112,25 @@ $clips = New-Object System.Collections.ArrayList
     fg=@(0.985,0.975,0.955,1); accent=@(0.88,0.98,0.68,1)
 })
 
-if (Test-Path $tsv) {
+if ((Test-Path $auditedJson) -and (-not $SkipAudit)) {
+    $subList = (Get-Content -Raw -Encoding UTF8 $auditedJson) | ConvertFrom-Json
+    foreach ($s in $subList) {
+        $st = [double]$s.start
+        $ed = [double]$s.end
+        $l1 = if ($s.line1) { ([string]$s.line1).Trim() } else { "" }
+        $l2 = if ($s.line2) { ([string]$s.line2).Trim() } else { "" }
+        if (-not $l1) { continue }
+        $isRep = ([string]$s.speaker) -match "화자1"
+        $subObj = [ordered]@{
+            kind="subtitle"; start=[math]::Round($st,2); duration=[math]::Max(0.4,[math]::Round($ed-$st-0.04,2));
+            enter_sec=0.16; ease="cubic_out"; slide_y=8; y=1120; size=60; text=$l1;
+            fg=if($isRep){@(1,0.88,0.42,1)}else{@(1,1,1,1)};
+            accent=if($isRep){@(1,0.76,0.28,1)}else{@(0.88,0.98,0.68,1)}
+        }
+        if ($l2) { $subObj["hl"] = $l2 }
+        [void]$clips.Add($subObj)
+    }
+} elseif (Test-Path $tsv) {
     $lines = Get-Content $tsv -Encoding UTF8 | Select-Object -Skip 1
     foreach ($ln in $lines) {
         $cols = $ln -split "`t"
@@ -107,17 +177,30 @@ $comp = [ordered]@{
 }
 $compPath = Join-Path $Root "out\active.comp.json"
 $jsonText = $comp | ConvertTo-Json -Depth 6
-[System.IO.File]::WriteAllText($compPath, $jsonText, (New-Object System.Text.UTF8Encoding($false)))
+[System.IO.File]::WriteAllText($compPath, $jsonText, $utf8NoBom)
 
-# 6. Render MP4 via motion_ui.exe (DX11 + BiRefNet-512 + NVENC)
-$argsList = @($compPath, $Out, "--bg", $Video) + $logoArg + $qrArg
-Write-Host "[render] bin\motion_ui.exe $($argsList -join ' ')" -ForegroundColor Cyan
-& "bin\motion_ui.exe" @argsList
+# 7. Render MP4 via motion_ui.exe (DX11 + BiRefNet-512 + NVENC)
+$outAbs = if ([System.IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path $Root $Out }
+$outParent = Split-Path -Parent $outAbs
+if ($outParent -and -not (Test-Path $outParent)) { New-Item -ItemType Directory -Force -Path $outParent | Out-Null }
 
-if (Test-Path $Out) {
-    Copy-Item -Force $Out "web_studio\img9913_final.mp4" -ErrorAction SilentlyContinue
-    Write-Host "[OK] 완성 영상: $Out" -ForegroundColor Green
+$argsList = @($compPath, $outAbs, "--bg", $Video) + $logoArg + $qrArg
+Write-Host "[render] $motionBin $($argsList -join ' ')" -ForegroundColor Cyan
+Push-Location $renderWorkDir
+try {
+    & $motionBin @argsList
+    if ($LASTEXITCODE -ne 0) { throw "motion_ui.exe failed with exit code $LASTEXITCODE" }
+} finally {
+    Pop-Location
+}
+
+if (Test-Path $outAbs) {
+    $webTarget = Join-Path $Root "web_studio\img9913_final.mp4"
+    if (Test-Path (Split-Path -Parent $webTarget)) {
+        Copy-Item -Force $outAbs $webTarget -ErrorAction SilentlyContinue
+    }
+    Write-Host "[OK] 완성 영상: $outAbs" -ForegroundColor Green
 }
 if ($OpenStudio) {
-    & cmd.exe /c "space.bat" web
+    & cmd.exe /c (Join-Path $Root "space.bat") web
 }
