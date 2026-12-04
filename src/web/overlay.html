@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <title>Sovereign Canvas OS — OBS Live Broadcast Overlay</title>
+  <style>
+    @font-face {
+      font-family: "Freesentation8";
+      src: url("./Freesentation-8ExtraBold.ttf") format("truetype");
+      font-weight: 800;
+    }
+    html, body {
+      margin: 0; padding: 0; width: 100vw; height: 100vh;
+      background: transparent !important;
+      overflow: hidden;
+      font-family: "Freesentation8", sans-serif;
+      color: #fff;
+    }
+    #logoWrap {
+      position: fixed; top: 64px; left: 0; right: 0;
+      display: flex; justify-content: center; pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+    #logoImg { height: 76px; object-fit: contain; filter: drop-shadow(0 6px 16px rgba(0,0,0,0.65)); }
+    #topbar {
+      position: fixed; top: 170px; left: 0; right: 0;
+      text-align: center; pointer-events: none;
+      text-shadow: 0 6px 22px rgba(0,0,0,0.85);
+    }
+    #topSub { font-size: 36px; color: #e0fab0; margin-bottom: 6px; }
+    #topTitle { font-size: 68px; color: #ffffff; letter-spacing: -1px; }
+    #subBox {
+      position: fixed; bottom: 180px; left: 48px; right: 48px;
+      text-align: center; pointer-events: none;
+      text-shadow: 0 6px 24px rgba(0,0,0,0.92);
+    }
+    #subL1 { font-size: 56px; color: #ffffff; line-height: 1.25; }
+    #subL2 { font-size: 56px; color: #e0fab0; line-height: 1.25; }
+    #liveBadge {
+      position: fixed; top: 28px; left: 32px;
+      background: rgba(243, 139, 168, 0.92); color: #11131e;
+      padding: 6px 14px; border-radius: 999px; font-size: 18px; font-weight: 800;
+      letter-spacing: 0.5px; box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+    }
+  </style>
+</head>
+<body>
+  <div id="liveBadge">● LIVE · SOVEREIGN CG</div>
+  <div id="logoWrap"><img id="logoImg" src="./brand_logo.png" alt="Logo" /></div>
+  <div id="topbar">
+    <div id="topSub"></div>
+    <div id="topTitle"></div>
+  </div>
+  <div id="subBox">
+    <div id="subL1"></div>
+    <div id="subL2"></div>
+  </div>
+  <script>
+    let subIdx = 0;
+    async function poll() {
+      try {
+        const r = await fetch("/api/comp");
+        const d = await r.json();
+        if (!d.ok || !d.comp) return;
+        const lw = document.getElementById("logoWrap");
+        const li = document.getElementById("logoImg");
+        if (d.logo) {
+          lw.style.opacity = d.logo.enabled ? "1" : "0";
+          lw.style.top = (d.logo.y || 76) + "px";
+          lw.style.justifyContent = d.logo.align === "left" ? "flex-start" : d.logo.align === "right" ? "flex-end" : "center";
+          lw.style.padding = "0 48px";
+        }
+        const clips = d.comp.clips || [];
+        const tb = clips.find((c) => c.kind === "topbar");
+        if (tb) {
+          document.getElementById("topSub").textContent = tb.sub || "";
+          document.getElementById("topTitle").textContent = tb.text || "";
+        }
+        const subs = clips.filter((c) => c.kind === "subtitle");
+        if (subs.length > 0) {
+          const cur = subs[subIdx % subs.length];
+          document.getElementById("subL1").textContent = cur.text || "";
+          document.getElementById("subL2").textContent = cur.hl || "";
+          subIdx++;
+        }
+      } catch (_) {}
+    }
+    poll();
+    setInterval(poll, 2500);
+  </script>
+</body>
+</html>
