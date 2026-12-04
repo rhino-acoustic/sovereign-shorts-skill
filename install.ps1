@@ -1,7 +1,12 @@
 ﻿# install.ps1 — Zero-Dependency 1-Click Installer for Sovereign Shorts Skill (Windows)
-# Downloads prebuilt Zig binaries, ONNX Runtime, BiRefNet-512, Depth Anything v2 (dav2s), EG2, kit-1202,
+# Downloads prebuilt Zig binaries, ONNX Runtime, BiRefNet-512, Depth Anything v2 (dav2s), EG2, RTMW3D, kit-1202,
 # and registers the skill globally for Claude Code, Antigravity, Codex, Gemini CLI, and Cursor.
 $ErrorActionPreference = "Stop"
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[Console]::InputEncoding = $utf8NoBom
+[Console]::OutputEncoding = $utf8NoBom
+$OutputEncoding = $utf8NoBom
+
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = "rhino-acoustic/sovereign-shorts-skill"
 $Tag  = "v1.0.0"
@@ -28,12 +33,29 @@ function Get-ReleaseAsset($AssetName, $DestPath) {
         return
     }
     Write-Host "[download] $AssetName -> $DestPath" -ForegroundColor Yellow
-    if (Get-Command gh -ErrorAction SilentlyContinue) {
+    $url = "https://github.com/$Repo/releases/download/$Tag/$AssetName"
+    $downloaded = $false
+    if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+        & curl.exe -L --fail --progress-bar -o $DestPath $url
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $DestPath)) { $downloaded = $true }
+    }
+    if (-not $downloaded) {
+        try {
+            Invoke-WebRequest -Uri $url -OutFile $DestPath -UseBasicParsing
+            if (Test-Path $DestPath) { $downloaded = $true }
+        } catch {
+            Write-Warning "HTTPS download failed, trying gh CLI fallback..."
+        }
+    }
+    if (-not $downloaded -and (Get-Command gh -ErrorAction SilentlyContinue)) {
         gh release download $Tag --repo $Repo --pattern $AssetName --dir $TmpDir --clobber
-        Move-Item -Force (Join-Path $TmpDir $AssetName) $DestPath
-    } else {
-        $url = "https://github.com/$Repo/releases/download/$Tag/$AssetName"
-        Invoke-WebRequest -Uri $url -OutFile $DestPath -UseBasicParsing
+        if ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $TmpDir $AssetName))) {
+            Move-Item -Force (Join-Path $TmpDir $AssetName) $DestPath
+            $downloaded = $true
+        }
+    }
+    if (-not $downloaded) {
+        throw "Failed to download release asset: $AssetName ($url)"
     }
 }
 
@@ -60,7 +82,7 @@ if (-not (Test-Path (Join-Path $Root "models\eg2\eg2_embed512_int2.bin"))) {
 # 5. RTMW3D-X FP16 Monocular RGB 3D Mocap Model (178 MB, 133-Keypoint SimCC)
 Get-ReleaseAsset "model-rtmw3d-fp16.onnx" (Join-Path $Root "models\rtmw3d\rtmw3d-x-fp16w.onnx")
 
-# 5. kit-1202 Korean STT + Diarization
+# 6. kit-1202 Korean STT + Diarization
 $kitDir = Join-Path $Root "kit-1202"
 if (-not (Test-Path (Join-Path $kitDir "subs.cmd"))) {
     Write-Host "[kit-1202] Cloning STT bundle..." -ForegroundColor Yellow
@@ -70,17 +92,20 @@ if (Test-Path (Join-Path $kitDir "setup.ps1")) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $kitDir "setup.ps1")
 }
 
-# 6. Check FFmpeg
+# 7. Check & Install FFmpeg + Refresh PATH in current session
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
     Write-Host "[ffmpeg] Installing FFmpeg via winget..." -ForegroundColor Yellow
     if (Get-Command winget -ErrorAction SilentlyContinue) {
         winget install -e --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements
+        $machinePath = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
+        $userPath    = [System.Environment]::GetEnvironmentVariable("Path", "User")
+        $env:Path    = "$machinePath;$userPath"
     } else {
         Write-Warning "FFmpeg not found. Please install FFmpeg and add to PATH."
     }
 }
 
-# 7. Register global AI Agent Skill for Claude Code, Antigravity, Codex, Gemini CLI
+# 8. Register global AI Agent Skill for Claude Code, Antigravity, Codex, Gemini CLI
 $skillSrc = Join-Path $Root "SKILL.md"
 $targets = @(
     (Join-Path $env:USERPROFILE ".claude\skills\sovereign-shorts"),

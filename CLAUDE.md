@@ -11,6 +11,9 @@ Python / Node / Zig 설치 **0%** — 프리빌드 Pure Zig + GPU(DX11/WebGPU/NV
 
 사용자가 영상 파일 경로(예: `D:\raw\clip.mp4`)와 선택 옵션(로고 PNG, QR URL, 팀명, 제목)을 주면 **설명을 길게 하지 말고 즉시 아래 순서대로 실행**한다.
 
+> **[절대 금지 — 임의 우회 제작 차단]**
+> `bin\motion_ui.exe`나 `kit-1202`를 못 찾았을 때 PowerShell `System.Drawing`, CapCut, 제목/이름표만 얹은 무자막 편집으로 임의 대체하는 것을 **절대 금지**한다. 반드시 `.\install.ps1`을 실행해 Sovereign 엔진·모델·`kit-1202`를 확보한 뒤 `.\make_shorts.ps1`(+ `tools\audit_subs.ps1` 검수 게이트)로만 제작한다.
+
 ### 1. 최초 1회 설치 확인
 `bin\motion_ui.exe` 또는 `models\birefnet512\model_fp16.onnx`가 없으면 먼저 설치기를 실행한다:
 ```powershell

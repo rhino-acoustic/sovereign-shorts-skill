@@ -4,6 +4,12 @@
 
 팀원이 **Claude Code, Gemini CLI, Codex, Antigravity, Cursor** 어느 AI에서든 **원본 영상 경로만 입력하면** 1080×1920 에디토리얼 쇼츠를 자동 제작·편집·익스포트할 수 있는 올인원 영상 스킬입니다.
 
+## 0. 팀원 AI에 그대로 복붙할 1줄 명령
+
+```text
+https://github.com/rhino-acoustic/sovereign-shorts-skill 을 git clone하고 install.ps1 실행한 뒤 SKILL.md 대로 써. 임의로 PowerShell/CapCut/무자막 편집 금지, 반드시 kit-1202 전사 + tools/audit_subs.ps1 자막 검수 + make_shorts.ps1(motion_ui.exe)로 제작해.
+```
+
 ## 1. 30초 설치 (Python / Node / Zig 설치 불필요)
 
 ```powershell
