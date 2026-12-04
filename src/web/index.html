@@ -251,18 +251,24 @@
         const file = logoFileInput.files?.[0];
         if (!file) return;
         bgVideo.pause();
-        showToast("로고 업로드 & 실제 motion_ui.exe 합성 중...");
+        let t = bgVideo.currentTime || 6.5;
+        if (t < 3.5) {
+          t = 6.5;
+          bgVideo.currentTime = 6.5;
+          latestMediaTime = 6.5;
+        }
+        showToast("로고 업로드(자동 크롭) & 실제 motion_ui.exe 합성 중...");
         try {
           const r = await fetch("/api/upload_logo", {
             method: "POST",
-            headers: { "Content-Type": "image/png", "X-Time": String(bgVideo.currentTime || 1.5) },
+            headers: { "Content-Type": "image/png", "X-Time": String(t) },
             body: await file.arrayBuffer(),
           });
           const d = await r.json();
           if (d.ok) {
             liveFrame.src = d.url;
             liveFrame.style.display = "block";
-            showToast("로고 적용 완료 (실제 엔진 100% 동일)", 2000);
+            showToast("새 로고 파일 적용 완료 (실제 엔진 100% 동일)", 2200);
           } else showToast("로고 오류: " + (d.error || ""), 3500);
         } catch (e) { showToast("로고 업로드 실패: " + e, 3500); }
         logoFileInput.value = "";
@@ -1719,7 +1725,12 @@
         },
         js_logo_config: (enabled, align_mode, logo_y) => {
           bgVideo.pause();
-          const t = bgVideo.currentTime || 1.5;
+          let t = bgVideo.currentTime || 6.5;
+          if (t < 3.5) {
+            t = 6.5;
+            bgVideo.currentTime = 6.5;
+            latestMediaTime = 6.5;
+          }
           const align = align_mode === 0 ? "left" : align_mode === 2 ? "right" : "center";
           showToast("로고 설정 반영 중...");
           fetch("/api/logo_config", {

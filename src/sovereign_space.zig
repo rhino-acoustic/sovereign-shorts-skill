@@ -38,6 +38,9 @@ const ServerState = struct {
     logo_enabled: bool = true,
     logo_align_buf: [16]u8 = @splat(0),
     logo_align_len: usize = 0,
+    logo_path_buf: [512]u8 = @splat(0),
+    logo_path_len: usize = 0,
+    logo_rev: u64 = 0,
     logo_y: i32 = 76,
     logo_h: i32 = 76,
 
@@ -50,6 +53,7 @@ const ServerState = struct {
         self.setSlice(&self.final_mp4_buf, &self.final_mp4_len, "E:/interactions_models/out/img9913_final.mp4");
         self.setSlice(&self.web_mp4_buf, &self.web_mp4_len, "img9913_final.mp4");
         self.setSlice(&self.logo_align_buf, &self.logo_align_len, "center");
+        self.setSlice(&self.logo_path_buf, &self.logo_path_len, BRAND_LOGO);
     }
 
     fn setSlice(_: *ServerState, buf: anytype, len: *usize, s: []const u8) void {
@@ -72,6 +76,9 @@ const ServerState = struct {
     }
     fn logoAlign(self: *const ServerState) []const u8 {
         return self.logo_align_buf[0..self.logo_align_len];
+    }
+    fn logoPath(self: *const ServerState) []const u8 {
+        return self.logo_path_buf[0..self.logo_path_len];
     }
 
     fn ensureDaemonLocked(self: *ServerState) !void {
@@ -114,12 +121,14 @@ const ServerState = struct {
             const bg = copySlice(&bg_buf, self.bgMp4());
             var al_buf: [16]u8 = undefined;
             const al = copySlice(&al_buf, self.logoAlign());
+            var lp_buf: [512]u8 = undefined;
+            const cur_lp = copySlice(&lp_buf, self.logoPath());
             const ly = self.logo_y;
             const lh = self.logo_h;
             const l_on = self.logo_enabled;
             self.state_mu.unlock(self.io);
 
-            const lp: []const u8 = if (l_on and fileExists(self.io, BRAND_LOGO)) BRAND_LOGO else "";
+            const lp: []const u8 = if (l_on and fileExists(self.io, cur_lp)) cur_lp else "";
             var req_buf: [2048]u8 = undefined;
             const line = try std.fmt.bufPrint(&req_buf, "{s}\t{s}\t{s}\t{d}\t{s}\t{d}\t{d}\t{s}\n", .{
                 cp, LIVE_BMP, bg, frame_idx, lp, ly, lh, al,
@@ -470,12 +479,14 @@ fn runMotionExport(state: *ServerState, alloc: std.mem.Allocator, comp_path: []c
     const ly = state.logo_y;
     const lh = state.logo_h;
     const al = copySlice(&al_buf, state.logoAlign());
+    var lp_buf: [512]u8 = undefined;
+    const cur_lp = copySlice(&lp_buf, state.logoPath());
     state.state_mu.unlock(state.io);
 
-    if (l_on and fileExists(state.io, BRAND_LOGO)) {
+    if (l_on and fileExists(state.io, cur_lp)) {
         const ys = try std.fmt.bufPrint(&y_buf, "{d}", .{ly});
         const hs = try std.fmt.bufPrint(&h_buf, "{d}", .{lh});
-        try argv.appendSlice(alloc, &.{ "--logo", BRAND_LOGO, "--logo-y", ys, "--logo-h", hs, "--logo-align", al });
+        try argv.appendSlice(alloc, &.{ "--logo", cur_lp, "--logo-y", ys, "--logo-h", hs, "--logo-align", al });
     }
     var p = try std.process.spawn(state.io, .{
         .argv = argv.items,
@@ -719,21 +730,52 @@ fn handleClient(state: *ServerState, stream: std.Io.net.Stream) void {
 
     if (std.mem.eql(u8, req.method, "POST")) {
         if (std.mem.eql(u8, req.path, "/api/upload_logo")) {
-            std.Io.Dir.cwd().writeFile(state.io, .{ .sub_path = BRAND_LOGO, .data = req.body }) catch {
+            state.state_mu.lockUncancelable(state.io);
+            state.logo_rev += 1;
+            const rev = state.logo_rev;
+            state.state_mu.unlock(state.io);
+
+            const raw_path = DEFAULT_WEB_DIR ++ "\\brand_logo_raw.png";
+            const ver_path = std.fmt.allocPrint(alloc, "{s}\\brand_logo_v{d}.png", .{ DEFAULT_WEB_DIR, rev }) catch return;
+            defer alloc.free(ver_path);
+            const ver_orig = std.fmt.allocPrint(alloc, "{s}\\brand_logo_orig_v{d}.png", .{ DEFAULT_WEB_DIR, rev }) catch return;
+            defer alloc.free(ver_orig);
+
+            std.Io.Dir.cwd().writeFile(state.io, .{ .sub_path = raw_path, .data = req.body }) catch {
                 sendJson(&sw, "500 Internal Server Error", "{\"ok\":false,\"error\":\"logo_write_failed\"}") catch {};
                 return;
             };
+            if (fileExists(state.io, "E:\\interactions_models\\sovereign-shorts-skill\\tools\\crop_logo.ps1")) {
+                var cp_proc = std.process.spawn(state.io, .{
+                    .argv = &.{ "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "E:\\interactions_models\\sovereign-shorts-skill\\tools\\crop_logo.ps1", "-InputPng", raw_path, "-OutOrig", ver_orig, "-OutWhite", ver_path },
+                    .stdin = .ignore,
+                    .stdout = .ignore,
+                    .stderr = .ignore,
+                    .create_no_window = true,
+                }) catch null;
+                if (cp_proc) |*p| _ = p.wait(state.io) catch {};
+            }
+            if (!fileExists(state.io, ver_path)) {
+                std.Io.Dir.cwd().writeFile(state.io, .{ .sub_path = ver_path, .data = req.body }) catch {
+                    sendJson(&sw, "500 Internal Server Error", "{\"ok\":false,\"error\":\"logo_ver_write_failed\"}") catch {};
+                    return;
+                };
+            }
+
             state.state_mu.lockUncancelable(state.io);
+            state.setSlice(&state.logo_path_buf, &state.logo_path_len, ver_path);
             state.logo_enabled = true;
             state.state_mu.unlock(state.io);
-            const t_str = findHeader(req.headers, "X-Time") orelse "1.5";
-            const t = std.fmt.parseFloat(f64, t_str) catch 1.5;
+
+            const t_str = findHeader(req.headers, "X-Time") orelse "6.5";
+            var t = std.fmt.parseFloat(f64, t_str) catch 6.5;
+            if (t < 3.5) t = 6.5;
             const fi: i64 = @max(0, @as(i64, @intFromFloat(@round(t * 30.0))));
             state.render1f(fi) catch {
                 sendJson(&sw, "500 Internal Server Error", "{\"ok\":false,\"error\":\"daemon_render_failed\"}") catch {};
                 return;
             };
-            const body = std.fmt.allocPrint(alloc, "{{\"ok\":true,\"url\":\"./live_frame.bmp?v={d}\",\"frame\":{d}}}", .{ nowMs(state.io), fi }) catch return;
+            const body = std.fmt.allocPrint(alloc, "{{\"ok\":true,\"url\":\"./live_frame.bmp?v={d}\",\"frame\":{d},\"t\":{d:.2},\"logo_rev\":{d}}}", .{ nowMs(state.io), fi, t, rev }) catch return;
             defer alloc.free(body);
             sendJson(&sw, "200 OK", body) catch {};
             return;
@@ -833,7 +875,8 @@ fn handleClient(state: *ServerState, stream: std.Io.net.Stream) void {
             const l_on = state.logo_enabled;
             state.state_mu.unlock(state.io);
 
-            const t = jsonFloat(obj.get("t") orelse .{ .float = 1.5 }, 1.5);
+            var t = jsonFloat(obj.get("t") orelse .{ .float = 6.5 }, 6.5);
+            if (t < 3.5) t = 6.5;
             const fi: i64 = @max(0, @as(i64, @intFromFloat(@round(t * 30.0))));
             state.render1f(fi) catch {
                 sendJson(&sw, "500 Internal Server Error", "{\"ok\":false,\"error\":\"daemon_render_failed\"}") catch {};
