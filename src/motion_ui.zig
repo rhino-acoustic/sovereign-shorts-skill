@@ -100,8 +100,19 @@ const Comp = struct {
     bg_line2: []const u8 = "괜찮아",
     bg_line3: []const u8 = "",
     bg_size: f32 = 340.0,
+    brand: []const u8 = "베가베리 러닝팀",
     clips: []const Clip = &.{},
 };
+
+fn computeOutroBlack(t: f64) f32 {
+    for (g_comp.clips) |c| {
+        if (std.mem.eql(u8, c.kind, "cta")) {
+            const p = std.math.clamp((t - (c.start - 0.15)) / 0.55, 0.0, 1.0);
+            return @floatCast(p * p * (3.0 - 2.0 * p));
+        }
+    }
+    return 0.0;
+}
 
 var g_comp: Comp = .{};
 
@@ -293,7 +304,7 @@ const LayerClip = struct {
                 .gap = 0,
             } }, .{
                 ui.box(.{ .style = .{ .height = .{ .fixed = 44 }, .alignment = .{ .cross = .center } } }, .{
-                    ui.text("베가베리 러닝팀", .{ .size = 36, .color = rgba(self.c.accent, a * 0.85) }),
+                    ui.text(g_comp.brand, .{ .size = 36, .color = rgba(self.c.accent, a * 0.85) }),
                 }),
                 ui.box(.{ .style = .{ .height = .{ .fixed = 28 } } }, .{}),
                 ui.box(.{ .style = .{ .height = .{ .fixed = 112 }, .alignment = .{ .cross = .center } } }, .{
@@ -312,7 +323,7 @@ const LayerClip = struct {
                 }),
                 ui.box(.{ .style = .{ .height = .{ .fixed = 10 } } }, .{}),
                 ui.box(.{ .style = .{ .height = .{ .fixed = 40 }, .alignment = .{ .cross = .center } } }, .{
-                    ui.text("베가베리 러닝팀", .{ .size = 32, .color = rgba(self.c.accent, a * 0.74) }),
+                    ui.text(g_comp.brand, .{ .size = 32, .color = rgba(self.c.accent, a * 0.74) }),
                 }),
             }));
         } else if (std.mem.eql(u8, self.c.kind, "hook") or std.mem.eql(u8, self.c.kind, "quote")) {
@@ -649,7 +660,7 @@ pub fn main(init: std.process.Init) !void {
             if (!bg_same) {
                 const t_str = try std.fmt.allocPrint(ra, "{d:.3}", .{t});
                 var dec1 = try std.process.spawn(init.io, .{
-                    .argv = &.{ "ffmpeg", "-v", "error", "-ss", t_str, "-i", bg_p, "-vf", "scale=1080:1920", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-" },
+                    .argv = &.{ "ffmpeg", "-v", "error", "-ss", t_str, "-i", bg_p, "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-" },
                     .stdout = .pipe,
                     .stderr = .ignore,
                     .create_no_window = true,
@@ -714,7 +725,7 @@ pub fn main(init: std.process.Init) !void {
 
             const g = &k.g;
             g.enter();
-            const cb_d = [8]f32{ @floatFromInt(SW), @floatFromInt(SH), g_comp.shadow_px, g_comp.shadow_alpha, 0.0, @floatCast(t), g_comp.depth_fx, bg_gate };
+            const cb_d = [8]f32{ @floatFromInt(SW), @floatFromInt(SH), g_comp.shadow_px, g_comp.shadow_alpha, computeOutroBlack(t), @floatCast(t), g_comp.depth_fx, bg_gate };
             g.constantsOn(cb);
             g.update(cb, &cb_d);
             g.begin(screen, vs, ps_sp, .off);
@@ -835,7 +846,7 @@ pub fn main(init: std.process.Init) !void {
                 const t = @as(f64, @floatFromInt(fi)) / @as(f64, @floatFromInt(g_comp.fps));
                 const t_str = try std.fmt.allocPrint(a, "{d:.3}", .{t});
                 var dec1 = try std.process.spawn(init.io, .{
-                    .argv = &.{ "ffmpeg", "-v", "error", "-ss", t_str, "-i", bg, "-vf", "scale=1080:1920", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-" },
+                    .argv = &.{ "ffmpeg", "-v", "error", "-ss", t_str, "-i", bg, "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-" },
                     .stdout = .pipe,
                     .stderr = .ignore,
                     .create_no_window = true,
@@ -864,7 +875,7 @@ pub fn main(init: std.process.Init) !void {
                 g.enter();
                 g.fill(tex_bg, bg_curr.ptr, SW * 4);
                 if (bg_gate > 0.005) g.fill(tex_m, a_med.ptr, BW * 4);
-                const cb_d = [8]f32{ @floatFromInt(SW), @floatFromInt(SH), g_comp.shadow_px, g_comp.shadow_alpha, 0.0, @floatCast(t), g_comp.depth_fx, bg_gate };
+                const cb_d = [8]f32{ @floatFromInt(SW), @floatFromInt(SH), g_comp.shadow_px, g_comp.shadow_alpha, computeOutroBlack(t), @floatCast(t), g_comp.depth_fx, bg_gate };
                 g.constantsOn(cb);
                 g.update(cb, &cb_d);
                 g.begin(screen, vs, ps_sp, .off);
@@ -901,7 +912,7 @@ pub fn main(init: std.process.Init) !void {
             }
 
             var dec = try std.process.spawn(init.io, .{
-                .argv = &.{ "ffmpeg", "-v", "error", "-i", bg, "-vf", "scale=1080:1920", "-f", "rawvideo", "-pix_fmt", "rgba", "-" },
+                .argv = &.{ "ffmpeg", "-v", "error", "-i", bg, "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920", "-f", "rawvideo", "-pix_fmt", "rgba", "-" },
                 .stdout = .pipe,
                 .stderr = .ignore,
                 .create_no_window = true,
@@ -1027,7 +1038,7 @@ pub fn main(init: std.process.Init) !void {
                 g.enter();
                 g.fill(tex_bg, bg_curr.ptr, SW * 4);
                 if (need_matte) g.fill(tex_m, a_med.ptr, BW * 4);
-                const cb_d = [8]f32{ @floatFromInt(SW), @floatFromInt(SH), g_comp.shadow_px, g_comp.shadow_alpha, 0.0, @floatCast(t), g_comp.depth_fx, bg_gate };
+                const cb_d = [8]f32{ @floatFromInt(SW), @floatFromInt(SH), g_comp.shadow_px, g_comp.shadow_alpha, computeOutroBlack(t), @floatCast(t), g_comp.depth_fx, bg_gate };
                 g.constantsOn(cb);
                 g.update(cb, &cb_d);
                 g.begin(screen, vs, ps_sp, .off);

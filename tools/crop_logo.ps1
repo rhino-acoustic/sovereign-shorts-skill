@@ -1,4 +1,4 @@
-﻿# tools/crop_logo.ps1 — Zero-Dependency Alpha BBox Crop + Dark-BG White/Accent Converter
+# tools/crop_logo.ps1 — Zero-Dependency Alpha BBox Crop + Dark-BG White/Accent Converter
 param(
     [Parameter(Mandatory=$true)][string]$InputPng,
     [string]$OutOrig = "assets\brand_logo_orig.png",

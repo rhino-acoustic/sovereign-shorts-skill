@@ -1,4 +1,4 @@
-﻿# tools/make_qr.ps1 — Generate Scannable QR PNG from URL (Zero-Dependency)
+# tools/make_qr.ps1 — Generate Scannable QR PNG from URL (Zero-Dependency)
 param(
     [Parameter(Mandatory=$true)][string]$Url,
     [string]$OutPng = "assets\outro_qr.png"

@@ -1,4 +1,4 @@
-﻿# install.ps1 — Zero-Dependency 1-Click Installer for Sovereign Shorts Skill (Windows)
+# install.ps1 — Zero-Dependency 1-Click Installer for Sovereign Shorts Skill (Windows)
 # Downloads prebuilt Zig binaries, ONNX Runtime, BiRefNet-512, Depth Anything v2 (dav2s), EG2, kit-1202,
 # and registers the skill globally for Claude Code, Antigravity, Codex, Gemini CLI, and Cursor.
 $ErrorActionPreference = "Stop"

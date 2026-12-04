@@ -168,8 +168,8 @@ float4 comp_spatial_ps(V i) : SV_Target {
   float mid_scrim = exp(-pow((uv.y - 0.62) / 0.075, 2.0)) * 0.24;
   scene *= (1.0 - max(top_scrim, mid_scrim));
 
-  // 마지막 아웃트로 검은 시네마틱 엔드카드 페이드 (58.20s ~ 58.75s)
-  float outro_black = smoothstep(58.20, 58.75, fx.y);
+  // 마지막 아웃트로 검은 시네마틱 엔드카드 페이드 (동적 cta_start 연동: fx.x)
+  float outro_black = saturate(fx.x);
   scene = lerp(scene, float3(0.03, 0.035, 0.05), outro_black * 0.96);
 
   if (strength > 0.01 && bg_gate > 0.005) {

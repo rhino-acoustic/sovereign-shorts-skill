@@ -71,12 +71,24 @@ if (Test-Path $tsv) {
         $txt = $cols[3].Trim()
         if (-not $txt) { continue }
         $isRep = $cols[2] -match "화자1"
-        [void]$clips.Add([ordered]@{
+        $l1 = $txt; $l2 = ""
+        if ($txt.Length -gt 13) {
+            $mid = [int]($txt.Length / 2)
+            $sp = $txt.IndexOf(" ", $mid)
+            if ($sp -lt 0) { $sp = $txt.LastIndexOf(" ", $mid) }
+            if ($sp -gt 2 -and $sp -lt $txt.Length - 2) {
+                $l1 = $txt.Substring(0, $sp).Trim()
+                $l2 = $txt.Substring($sp + 1).Trim()
+            }
+        }
+        $subObj = [ordered]@{
             kind="subtitle"; start=[math]::Round($st,2); duration=[math]::Max(0.4,[math]::Round($ed-$st-0.04,2));
-            enter_sec=0.16; ease="cubic_out"; slide_y=8; y=1120; size=60; text=$txt;
+            enter_sec=0.16; ease="cubic_out"; slide_y=8; y=1120; size=60; text=$l1;
             fg=if($isRep){@(1,0.88,0.42,1)}else{@(1,1,1,1)};
             accent=if($isRep){@(1,0.76,0.28,1)}else{@(0.88,0.98,0.68,1)}
-        })
+        }
+        if ($l2) { $subObj["hl"] = $l2 }
+        [void]$clips.Add($subObj)
     }
 }
 
@@ -90,11 +102,12 @@ if (Test-Path $tsv) {
 $comp = [ordered]@{
     width=1080; height=1920; fps=30; duration=$dur;
     shadow_px=20; shadow_alpha=0.64; grain=0; depth_fx=1;
-    bg_line1=$Title1; bg_line2=$Title2; bg_line3=$Title3; bg_size=190;
+    bg_line1=$Title1; bg_line2=$Title2; bg_line3=$Title3; bg_size=190; brand=$Team;
     clips=$clips
 }
-$compPath = "out\active.comp.json"
-$comp | ConvertTo-Json -Depth 6 | Set-Content -Path $compPath -Encoding UTF8
+$compPath = Join-Path $Root "out\active.comp.json"
+$jsonText = $comp | ConvertTo-Json -Depth 6
+[System.IO.File]::WriteAllText($compPath, $jsonText, (New-Object System.Text.UTF8Encoding($false)))
 
 # 6. Render MP4 via motion_ui.exe (DX11 + BiRefNet-512 + NVENC)
 $argsList = @($compPath, $Out, "--bg", $Video) + $logoArg + $qrArg
