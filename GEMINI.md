@@ -35,8 +35,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\make_shorts.ps1 `
   5. `bin\motion_ui.exe`로 `1080×1920 30fps h264_nvenc` 최종 MP4를 굽는다.
   6. `-OpenStudio`가 켜져 있으면 `space.bat`으로 **Sovereign Space (Pure Zig 서버 + WebGPU 3D/2D 타임라인 편집기)**를 연다.
 
-### 3. AI의 자막·타이포 폴리싱 (선택)
-전사 직후 어색한 끊김(예: 조사/어미로 시작하는 자막)이 있으면 `out\active.comp.json`을 자연스러운 의미 단위로 다듬은 뒤, 아래 명령으로 1장 프리뷰 확인 후 재굽기한다:
+### 3. AI의 자막·타이포 폴리싱 (필수!)
+**전사 TSV 원문을 그대로 최종 영상에 굽지 않는다.** AI(Claude/Gemini/Codex/Antigravity)는 `out\active.comp.json`을 열어:
+- 조사·어미(예: `"수 있게"`, `"게"`, `"을"`)로 시작하는 어색한 끊김을 자연스러운 한국어 어절·의미 단위로 교정한다.
+- 화자별 색상(메인 화자 순백/라임, 질문자 웜골드)과 인물소개(`bio` 핸드오프)를 확인한 뒤 1장 프리뷰 눈 검수 후 최종 재굽기한다:
 ```powershell
 # 1장 60ms 눈 검수
 .\bin\motion_ui.exe out\active.comp.json out\check_195.png --bg "<원본_영상>" --logo assets\brand_logo_white.png --logo-y 76 --logo-h 76 --logo-align center --qr assets\outro_qr.png 195
@@ -45,7 +47,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\make_shorts.ps1 `
 .\bin\motion_ui.exe out\active.comp.json out\final_shorts.mp4 --bg "<원본_영상>" --logo assets\brand_logo_white.png --logo-y 76 --logo-h 76 --logo-align center --qr assets\outro_qr.png
 ```
 
-### 4. 웹 & 네이티브 앱 스튜디오 실행
+### 4. RGB 3D 모션캡처 (`rgb_mocap.exe`, RTMW3D-X 133관절 · DirectML GPU 45fps)
+원본 RGB 영상에서 전신 3D 관절 `(x, y, z, score)` JSON 및 네온 스켈레톤 프리뷰 영상을 추출한다:
+```powershell
+.\bin\rgb_mocap.exe "<원본_영상>" out\mocap_3d.json --preview out\mocap_preview.mp4 --max-sec 10
+```
+
+### 5. 웹 & 네이티브 앱 스튜디오 실행
 - 웹 스튜디오 (WebGPU 3D 캔버스 + 60fps DAW 타임라인 + 자막 편집기 + MP4 드래그&드롭): `.\space.bat web` → `http://127.0.0.1:8765/`
 - 네이티브 Windows DX11 앱: `.\space.bat app`
 - 동시 실행: `.\space.bat all`

@@ -1,4 +1,4 @@
-﻿# make_shorts.ps1 — 1-Command Sovereign Shorts Pipeline (Zero-Dependency)
+# make_shorts.ps1 — 1-Command Sovereign Shorts Pipeline (Zero-Dependency)
 param(
     [Parameter(Mandatory=$true)][string]$Video,
     [string]$Logo = "",

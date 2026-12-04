@@ -1,4 +1,4 @@
-# install.ps1 — Zero-Dependency 1-Click Installer for Sovereign Shorts Skill (Windows)
+﻿# install.ps1 — Zero-Dependency 1-Click Installer for Sovereign Shorts Skill (Windows)
 # Downloads prebuilt Zig binaries, ONNX Runtime, BiRefNet-512, Depth Anything v2 (dav2s), EG2, kit-1202,
 # and registers the skill globally for Claude Code, Antigravity, Codex, Gemini CLI, and Cursor.
 $ErrorActionPreference = "Stop"
@@ -16,6 +16,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Root "models\ort") | Out-N
 New-Item -ItemType Directory -Force -Path (Join-Path $Root "models\birefnet512") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $Root "models\dav2s") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $Root "models\eg2") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $Root "models\rtmw3d") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $Root "out") | Out-Null
 
 $TmpDir = Join-Path $Root ".dl_tmp"
@@ -55,6 +56,9 @@ if (-not (Test-Path (Join-Path $Root "models\eg2\eg2_embed512_int2.bin"))) {
     Get-ReleaseAsset "model-eg2-bundle.zip" $eg2Zip
     Expand-Archive -Path $eg2Zip -DestinationPath (Join-Path $Root "models\eg2") -Force
 }
+
+# 5. RTMW3D-X FP16 Monocular RGB 3D Mocap Model (178 MB, 133-Keypoint SimCC)
+Get-ReleaseAsset "model-rtmw3d-fp16.onnx" (Join-Path $Root "models\rtmw3d\rtmw3d-x-fp16w.onnx")
 
 # 5. kit-1202 Korean STT + Diarization
 $kitDir = Join-Path $Root "kit-1202"
