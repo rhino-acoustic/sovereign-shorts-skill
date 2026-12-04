@@ -667,13 +667,25 @@ fn handleClient(state: *ServerState, stream: std.Io.net.Stream) void {
 
     if (std.mem.eql(u8, req.method, "GET")) {
         if (std.mem.eql(u8, req.path, "/api/health")) {
-            const body = std.fmt.allocPrint(alloc, "{{\"ok\":true,\"engine\":\"pure_zig\",\"ffmpeg_ok\":{s},\"daemon_ok\":{s},\"web_dir\":\"{s}\"}}", .{
+            const body = std.fmt.allocPrint(alloc, "{{\"ok\":true,\"engine\":\"pure_zig\",\"os\":\"Sovereign Canvas OS v1.0\",\"ffmpeg_ok\":{s},\"daemon_ok\":{s},\"web_dir\":\"{s}\"}}", .{
                 if (state.ffmpeg_ok) "true" else "false",
                 if (state.daemon_child != null) "true" else "false",
                 "web_studio",
             }) catch return;
             defer alloc.free(body);
             sendJson(&sw, "200 OK", body) catch {};
+            return;
+        }
+        if (std.mem.eql(u8, req.path, "/api/os/status")) {
+            handleOsStatus(state, &sw, alloc) catch {
+                sendJson(&sw, "500 Internal Server Error", "{\"ok\":false,\"error\":\"os_status_failed\"}") catch {};
+            };
+            return;
+        }
+        if (std.mem.eql(u8, req.path, "/api/os/midi")) {
+            handleOsMidi(state, &sw, alloc) catch {
+                sendJson(&sw, "500 Internal Server Error", "{\"ok\":false,\"error\":\"os_midi_failed\"}") catch {};
+            };
             return;
         }
         if (std.mem.eql(u8, req.path, "/api/comp")) {
@@ -833,6 +845,13 @@ fn handleClient(state: *ServerState, stream: std.Io.net.Stream) void {
             return;
         }
 
+        if (std.mem.eql(u8, req.path, "/api/os/run")) {
+            handleOsRun(state, &sw, alloc, obj) catch {
+                sendJson(&sw, "500 Internal Server Error", "{\"ok\":false,\"error\":\"os_run_failed\"}") catch {};
+            };
+            return;
+        }
+
         if (std.mem.eql(u8, req.path, "/api/export")) {
             if (obj.contains("sub_y") or obj.contains("speaker_color")) {
                 const sub_y = jsonInt(obj.get("sub_y") orelse .{ .integer = 1120 }, 1120);
@@ -863,6 +882,228 @@ fn handleClient(state: *ServerState, stream: std.Io.net.Stream) void {
     }
 
     sendJson(&sw, "404 Not Found", "{\"ok\":false,\"error\":\"not_found\"}") catch {};
+}
+
+fn osFileExists(io: std.Io, path: []const u8) bool {
+    const f = std.Io.Dir.cwd().openFile(io, path, .{}) catch return false;
+    f.close(io);
+    return true;
+}
+
+fn handleOsStatus(state: *ServerState, sw: *std.Io.net.Stream.Writer, alloc: std.mem.Allocator) !void {
+    const io = state.io;
+    const b = struct {
+        fn s(v: bool) []const u8 {
+            return if (v) "true" else "false";
+        }
+    };
+    const body = try std.fmt.allocPrint(
+        alloc,
+        "{{\"ok\":true,\"os\":\"Sovereign Canvas OS v1.0\",\"port\":8765,\"midi_path\":\"out/anatomy/zEzDcElrYgs_v2_245s.mid\",\"engines\":{{\"motion_ui\":{s},\"space_app\":{s},\"rgb_mocap\":{s},\"editorial_reverse\":{s},\"full_reverse_245s\":{s},\"asset_resolver\":{s},\"sovereign_assemble\":{s},\"gate_verify\":{s},\"timeline_audit\":{s},\"kit_1202_u2\":{s},\"audit_subs\":{s},\"ffmpeg\":{s}}}}}",
+        .{
+            b.s(osFileExists(io, MOTION_UI_EXE)),
+            b.s(osFileExists(io, "E:\\interactions_models\\out_bin\\bin\\space_app.exe")),
+            b.s(osFileExists(io, "E:\\interactions_models\\out_bin\\bin\\rgb_mocap.exe")),
+            b.s(osFileExists(io, "E:\\interactions_models\\out_bin\\bin\\editorial_reverse.exe")),
+            b.s(osFileExists(io, "E:\\interactions_models\\out_bin\\bin\\full_reverse_245s.exe")),
+            b.s(osFileExists(io, WORKSPACE ++ "\\out\\bin\\asset_resolver.exe")),
+            b.s(osFileExists(io, "E:\\interactions_models\\out_bin\\bin\\sovereign_assemble.exe")),
+            b.s(osFileExists(io, WORKSPACE ++ "\\out\\bin\\gate_verify.exe")),
+            b.s(osFileExists(io, WORKSPACE ++ "\\out\\bin\\timeline_audit.exe")),
+            b.s(osFileExists(io, "E:\\interactions_models\\kit-1202\\kit\\model\\10th\\u2.bin")),
+            b.s(osFileExists(io, "E:\\interactions_models\\sovereign-shorts-skill\\tools\\audit_subs.ps1")),
+            b.s(state.ffmpeg_ok),
+        },
+    );
+    defer alloc.free(body);
+    try sendJson(sw, "200 OK", body);
+}
+
+fn readBe16(buf: []const u8, off: usize) u16 {
+    return (@as(u16, buf[off]) << 8) | @as(u16, buf[off + 1]);
+}
+
+fn readBe32(buf: []const u8, off: usize) u32 {
+    return (@as(u32, buf[off]) << 24) | (@as(u32, buf[off + 1]) << 16) | (@as(u32, buf[off + 2]) << 8) | @as(u32, buf[off + 3]);
+}
+
+fn readVlq(buf: []const u8, pos: *usize, end: usize) u32 {
+    var val: u32 = 0;
+    var i: usize = 0;
+    while (pos.* < end and i < 4) : (i += 1) {
+        const byte = buf[pos.*];
+        pos.* += 1;
+        val = (val << 7) | @as(u32, byte & 0x7F);
+        if ((byte & 0x80) == 0) break;
+    }
+    return val;
+}
+
+fn handleOsMidi(state: *ServerState, sw: *std.Io.net.Stream.Writer, alloc: std.mem.Allocator) !void {
+    const midi_path = WORKSPACE ++ "\\out\\anatomy\\zEzDcElrYgs_v2_245s.mid";
+    const data = std.Io.Dir.cwd().readFileAlloc(state.io, midi_path, alloc, .limited(4 * 1024 * 1024)) catch {
+        try sendJson(sw, "404 Not Found", "{\"ok\":false,\"error\":\"midi_not_found\"}");
+        return;
+    };
+    defer alloc.free(data);
+
+    if (data.len < 14 or !std.mem.eql(u8, data[0..4], "MThd")) {
+        try sendJson(sw, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid_smf\"}");
+        return;
+    }
+    const ntracks = readBe16(data, 10);
+    const tpq_raw = readBe16(data, 12);
+    const tpq: f64 = if (tpq_raw == 0) 480.0 else @floatFromInt(tpq_raw);
+    const sec_per_tick: f64 = 0.5 / tpq; // 120 BPM default
+
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(alloc);
+    try out.print(alloc, "{{\"ok\":true,\"tracks\":{d},\"tpq\":{d},\"events\":[", .{ ntracks, tpq_raw });
+
+    var pos: usize = 8 + readBe32(data, 4);
+    var emitted: usize = 0;
+    var total_events: usize = 0;
+    var trk: usize = 0;
+    while (trk < ntracks and pos + 8 <= data.len) : (trk += 1) {
+        if (!std.mem.eql(u8, data[pos .. pos + 4], "MTrk")) break;
+        const tlen = readBe32(data, pos + 4);
+        pos += 8;
+        const tend = @min(data.len, pos + tlen);
+        var tick: u64 = 0;
+        var running: u8 = 0;
+        while (pos < tend) {
+            const dt = readVlq(data, &pos, tend);
+            tick += dt;
+            if (pos >= tend) break;
+            var status = data[pos];
+            if ((status & 0x80) != 0) {
+                pos += 1;
+                if (status < 0xF0) running = status;
+            } else {
+                status = running;
+            }
+            if (status == 0xFF) {
+                if (pos >= tend) break;
+                pos += 1; // meta type
+                const mlen = readVlq(data, &pos, tend);
+                pos = @min(tend, pos + mlen);
+            } else if (status == 0xF0 or status == 0xF7) {
+                const slen = readVlq(data, &pos, tend);
+                pos = @min(tend, pos + slen);
+            } else {
+                const hi = status & 0xF0;
+                const ch = status & 0x0F;
+                if (hi == 0xC0 or hi == 0xD0) {
+                    if (pos < tend) pos += 1;
+                } else {
+                    if (pos + 2 > tend) break;
+                    const d1 = data[pos];
+                    const d2 = data[pos + 1];
+                    pos += 2;
+                    if ((hi == 0x90 and d2 > 0) or hi == 0xB0) {
+                        total_events += 1;
+                        if (emitted < 300 and (hi == 0x90 or (total_events % 8 == 0))) {
+                            if (emitted > 0) try out.append(alloc, ',');
+                            const sec = @as(f64, @floatFromInt(tick)) * sec_per_tick;
+                            try out.print(alloc, "{{\"t\":{d:.2},\"ch\":{d},\"type\":\"{s}\",\"k\":{d},\"v\":{d}}}", .{
+                                sec, ch, if (hi == 0x90) "note" else "cc", d1, d2,
+                            });
+                            emitted += 1;
+                        }
+                    }
+                }
+            }
+        }
+        pos = tend;
+    }
+
+    try out.print(alloc, "],\"total_events\":{d}}}", .{total_events});
+    try sendJson(sw, "200 OK", out.items);
+}
+
+fn handleOsRun(state: *ServerState, sw: *std.Io.net.Stream.Writer, alloc: std.mem.Allocator, obj: std.json.ObjectMap) !void {
+    const eng_val = obj.get("engine") orelse {
+        try sendJson(sw, "400 Bad Request", "{\"ok\":false,\"error\":\"missing_engine\"}");
+        return;
+    };
+    if (eng_val != .string) {
+        try sendJson(sw, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid_engine\"}");
+        return;
+    }
+    const eng = eng_val.string;
+
+    if (std.mem.eql(u8, eng, "rgb_mocap")) {
+        state.state_mu.lockUncancelable(state.io);
+        var bg_b: [512]u8 = undefined;
+        const bg = copySlice(&bg_b, state.bgMp4());
+        state.state_mu.unlock(state.io);
+
+        var child = try std.process.spawn(state.io, .{
+            .argv = &.{
+                "E:\\interactions_models\\out_bin\\bin\\rgb_mocap.exe",
+                bg,
+                WORKSPACE ++ "\\out\\img9913\\mocap_3d.json",
+                "--preview",
+                DEFAULT_WEB_DIR ++ "\\os_mocap_preview.mp4",
+                "--max-sec",
+                "5",
+            },
+            .cwd = .{ .path = WORKSPACE },
+            .stdin = .ignore,
+            .stdout = .ignore,
+            .stderr = .ignore,
+            .create_no_window = true,
+        });
+        const term = try child.wait(state.io);
+        const ok = switch (term) {
+            .exited => |c| c == 0,
+            else => false,
+        };
+        const body = try std.fmt.allocPrint(alloc, "{{\"ok\":{s},\"engine\":\"rgb_mocap\",\"url\":\"./os_mocap_preview.mp4?v={d}\"}}", .{
+            if (ok) "true" else "false",
+            nowMs(state.io),
+        });
+        defer alloc.free(body);
+        try sendJson(sw, if (ok) "200 OK" else "500 Internal Server Error", body);
+        return;
+    }
+
+    if (std.mem.eql(u8, eng, "audit_subs")) {
+        var child = try std.process.spawn(state.io, .{
+            .argv = &.{
+                "powershell",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "E:\\interactions_models\\sovereign-shorts-skill\\tools\\audit_subs.ps1",
+                "-TsvPath",
+                "E:\\interactions_models\\sovereign-shorts-skill\\out\\audio_16k.subs.tsv",
+                "-OutJsonPath",
+                "E:\\interactions_models\\sovereign-shorts-skill\\out\\subs_audited.json",
+                "-ReportPath",
+                "E:\\interactions_models\\sovereign-shorts-skill\\out\\audit_report.json",
+            },
+            .cwd = .{ .path = "E:\\interactions_models\\sovereign-shorts-skill" },
+            .stdin = .ignore,
+            .stdout = .ignore,
+            .stderr = .ignore,
+            .create_no_window = true,
+        });
+        const term = try child.wait(state.io);
+        const ok = switch (term) {
+            .exited => |c| c == 0,
+            else => false,
+        };
+        const body = try std.fmt.allocPrint(alloc, "{{\"ok\":{s},\"engine\":\"audit_subs\",\"report\":\"E:/interactions_models/sovereign-shorts-skill/out/audit_report.json\"}}", .{
+            if (ok) "true" else "false",
+        });
+        defer alloc.free(body);
+        try sendJson(sw, if (ok) "200 OK" else "500 Internal Server Error", body);
+        return;
+    }
+
+    try sendJson(sw, "400 Bad Request", "{\"ok\":false,\"error\":\"unknown_engine\"}");
 }
 
 fn handleIngestVideo(state: *ServerState, sw: *std.Io.net.Stream.Writer, alloc: std.mem.Allocator, headers: []const u8, body: []const u8) !void {

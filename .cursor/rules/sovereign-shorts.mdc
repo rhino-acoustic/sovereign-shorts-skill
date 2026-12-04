@@ -57,7 +57,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\make_shorts.ps1 `
 .\bin\rgb_mocap.exe "<원본_영상>" out\mocap_3d.json --preview out\mocap_preview.mp4 --max-sec 10
 ```
 
-### 5. 웹 & 네이티브 앱 스튜디오 실행
-- 웹 스튜디오 (WebGPU 3D 캔버스 + 60fps DAW 타임라인 + 자막 편집기 + MP4 드래그&드롭): `.\space.bat web` → `http://127.0.0.1:8765/`
+### 5. Sovereign Canvas OS (웹 실시간 렌더 OS · `http://127.0.0.1:8765`)
+- **캔버스 중심 실행 규약:** `sovereign_space.exe`가 유일한 OS 커널이며, 외부 AI(Claude/Codex/Gemini/Antigravity/Cursor)도 HTTP API로 캔버스 위에서 모든 엔진을 구동할 수 있다:
+  - `GET /api/os/status` — 12개 엔진 드라이버(motion_ui, space_app, rgb_mocap, editorial_reverse, full_reverse_245s, asset_resolver, sovereign_assemble, gate_verify, timeline_audit, kit_1202_u2, audit_subs, ffmpeg) 상태 조회
+  - `GET /api/os/midi` — 표준 SMF `.mid` 타임라인 바이너리 파싱 스트림
+  - `POST /api/os/run` — `{"engine":"rgb_mocap" | "audit_subs"}` 원격 엔진 실행
+  - `POST /api/ingest_video` · `POST /api/export` — 영상 인제스트 및 최종 MP4 익스포트
+- 웹 스튜디오 (WebGPU 3D 캔버스 + 60fps SMF MIDI 타임라인 + 자막 편집기 + OS 커널 대시보드): `.\space.bat web` → `http://127.0.0.1:8765/`
 - 네이티브 Windows DX11 앱: `.\space.bat app`
 - 동시 실행: `.\space.bat all`

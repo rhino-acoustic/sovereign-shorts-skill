@@ -207,9 +207,11 @@
     <canvas id="midiCanvas"></canvas>
     <div id="ytProjectBar">
       <button id="btnProjShorts" class="yt-btn active">쇼츠</button>
-      <button id="btnProjYtSbs" class="yt-btn">🎬 좌우 1:1 (245s)</button>
-      <button id="btnProjYtOurs" class="yt-btn">🫀 3D 리버스 (245s)</button>
+      <button id="btnProjYtSbs" class="yt-btn">🎬 좌우 1:1</button>
+      <button id="btnProjYtOurs" class="yt-btn">🫀 3D 리버스</button>
       <button id="btnProjYt3d" class="yt-btn">🌐 WebGPU 3D</button>
+      <button id="btnProjMocap" class="yt-btn">🦴 3D 모캡</button>
+      <button id="btnOsKernel" class="yt-btn">⚡ OS 커널</button>
     </div>
     <div id="toast"></div>
     <input id="logoFileInput" type="file" accept="image/png,image/webp" style="display:none" />
@@ -2299,6 +2301,8 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
         subMode: "shorts",
         shots: [],
         manifest: null,
+        midiEvents: [],
+        midiMeta: null,
       };
       function getYtShotAt(t) {
         for (const s of ytState.shots) {
@@ -2309,17 +2313,23 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
         return ytState.shots[ytState.shots.length - 1] || null;
       }
       async function loadYtReverseData() {
-        if (ytState.shots.length > 0) return;
+        if (ytState.shots.length > 0 && ytState.midiEvents.length > 0) return;
         try {
-          const [rOtio, rMan] = await Promise.all([
+          const [rOtio, rMan, rMid] = await Promise.all([
             fetch("./yt_reverse.otio.json"),
             fetch("./yt_manifest.json"),
+            fetch("/api/os/midi"),
           ]);
           const otio = await rOtio.json();
           ytState.shots = otio?.tracks?.children?.[0]?.children || [];
           ytState.manifest = await rMan.json();
+          const mid = await rMid.json();
+          if (mid && mid.ok) {
+            ytState.midiEvents = mid.events || [];
+            ytState.midiMeta = { tracks: mid.tracks, tpq: mid.tpq, total: mid.total_events };
+          }
         } catch (e) {
-          showToast("유튜브 모방 OTIO 로드 실패: " + e, 3000);
+          showToast("유튜브 모방 OTIO/MIDI 로드 실패: " + e, 3000);
         }
       }
       function renderYtShotEditor() {
@@ -2435,10 +2445,90 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
           showToast("WebGPU 3D 동맥·심장 라이브 (드래그 오빗 · 휠 줌 · 타임라인 연동)", 2500);
         }
       }
+      async function openOsKernelDashboard() {
+        const box = document.getElementById("subEditor");
+        if (!box) return;
+        showToast("Sovereign Canvas OS 커널 상태 조회 중...");
+        try {
+          const r = await fetch("/api/os/status");
+          const d = await r.json();
+          box.innerHTML = "";
+          const hdr = document.createElement("div");
+          hdr.style.cssText = "font-size:13px;font-weight:800;color:#a6e3a1;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,0.12);";
+          hdr.textContent = `⚡ ${d.os || "Sovereign Canvas OS"} (:${d.port || 8765})`;
+          box.appendChild(hdr);
+
+          const actCard = document.createElement("div");
+          actCard.className = "sub-card";
+          actCard.innerHTML = `<div class="sub-head"><span style="color:#89dceb;font-weight:800;">원클릭 OS 엔진 실행</span><span>Kernel API</span></div>`;
+          const row = document.createElement("div");
+          row.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;";
+          for (const [label, eng] of [["🦴 모캡 실행", "rgb_mocap"], ["🔍 자막 검수", "audit_subs"]]) {
+            const b = document.createElement("button");
+            b.className = "sub-btn";
+            b.textContent = label;
+            b.addEventListener("click", async () => {
+              showToast(`OS 엔진 실행 중: ${eng}...`);
+              const rr = await fetch("/api/os/run", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ engine: eng }),
+              });
+              const rd = await rr.json();
+              if (rd.ok) {
+                showToast(`OS 엔진 완료: ${eng}`, 2500);
+                if (rd.url) {
+                  bgVideo.src = rd.url;
+                  bgVideo.load();
+                  bgVideo.play().catch(() => {});
+                }
+              } else showToast(`OS 엔진 오류: ${rd.error || eng}`, 3500);
+            });
+            row.appendChild(b);
+          }
+          actCard.appendChild(row);
+          box.appendChild(actCard);
+
+          const engCard = document.createElement("div");
+          engCard.className = "sub-card";
+          const entries = Object.entries(d.engines || {});
+          const okCnt = entries.filter(([, v]) => v).length;
+          engCard.innerHTML = `<div class="sub-head"><span style="color:#eed49f;font-weight:800;">탑재 엔진 드라이버 (${okCnt}/${entries.length})</span><span>Pure Zig</span></div>` +
+            `<div style="font-size:11px;line-height:1.55;color:#cad3f5;">` +
+            entries.map(([k, v]) => `${v ? "🟢" : "🔴"} <b>${k}</b>`).join("<br/>") +
+            `</div>`;
+          box.appendChild(engCard);
+
+          const apiCard = document.createElement("div");
+          apiCard.className = "sub-card";
+          apiCard.innerHTML = `<div class="sub-head"><span style="color:#cba6f7;font-weight:800;">외부 AI 제어 API</span><span>HTTP/1.1</span></div>` +
+            `<div style="font-size:10px;color:#a5adcb;line-height:1.45;font-family:monospace;">GET /api/os/status<br/>GET /api/os/midi<br/>POST /api/os/run {"engine":"..."}<br/>POST /api/ingest_video<br/>POST /api/export</div>`;
+          box.appendChild(apiCard);
+          showToast(`Sovereign Canvas OS 정상 (${okCnt}/${entries.length} 엔진 활성)`, 2200);
+        } catch (e) {
+          showToast("OS 커널 조회 실패: " + e, 3000);
+        }
+      }
+
       document.getElementById("btnProjShorts")?.addEventListener("click", () => switchProjectMode("shorts"));
       document.getElementById("btnProjYtSbs")?.addEventListener("click", () => switchProjectMode("yt_sbs"));
       document.getElementById("btnProjYtOurs")?.addEventListener("click", () => switchProjectMode("yt_ours"));
       document.getElementById("btnProjYt3d")?.addEventListener("click", () => switchProjectMode("yt_3d"));
+      document.getElementById("btnProjMocap")?.addEventListener("click", () => {
+        ytState.active = false;
+        currentAspectMode = 0;
+        space3d.viewMode = 0;
+        const c3d = document.getElementById("canvas3d");
+        if (c3d) c3d.style.display = "none";
+        bgVideo.style.visibility = "visible";
+        liveFrame.style.display = "none";
+        bgVideo.src = "./os_mocap_preview.mp4?v=" + Date.now();
+        bgVideo.load();
+        bgVideo.play().catch(() => {});
+        positionVideo();
+        showToast("RTMW3D-X 133관절 GPU 3D 모션캡처 프리뷰 (45 FPS)", 2400);
+      });
+      document.getElementById("btnOsKernel")?.addEventListener("click", () => openOsKernelDashboard());
 
       function initMidiTimeline() {
         const mc = document.getElementById("midiCanvas");
@@ -2590,11 +2680,24 @@ fn calcN(p: vec3<f32>, sid: f32, t: f32) -> vec3<f32> {
                 mctx.fillText(cam, x0 + 3, 85);
               }
             }
-            mctx.fillStyle = "rgba(137,220,235,0.28)";
+            mctx.fillStyle = "rgba(137,220,235,0.22)";
             mctx.fillRect(LABEL_W, 102, trackW, 24);
-            mctx.fillStyle = "#e0f7ff";
-            mctx.font = '700 10px "Freesentation8", sans-serif';
-            mctx.fillText("NIH 3D GLB (body_skin · heart · vasculature · liver · kidney) + Procedural 3D Stent SDF", LABEL_W + 8, 118);
+            if (ytState.midiEvents && ytState.midiEvents.length > 0) {
+              for (const ev of ytState.midiEvents) {
+                const ex = secToX(ev.t || 0);
+                const ey = 104 + ((ev.k || 60) % 18);
+                mctx.fillStyle = ev.type === "note" ? "#a6e3a1" : "#89dceb";
+                mctx.fillRect(ex, ey, ev.type === "note" ? 4 : 2, 3);
+              }
+              mctx.fillStyle = "#e0f7ff";
+              mctx.font = '700 10px "Freesentation8", sans-serif';
+              const meta = ytState.midiMeta;
+              mctx.fillText(`SMF .mid (${meta ? meta.tracks : 0}T · TPQ ${meta ? meta.tpq : 480} · ${meta ? meta.total : 0} events)`, LABEL_W + 8, 118);
+            } else {
+              mctx.fillStyle = "#e0f7ff";
+              mctx.font = '700 10px "Freesentation8", sans-serif';
+              mctx.fillText("NIH 3D GLB (body_skin · heart · vasculature · liver · kidney) + Procedural 3D Stent SDF", LABEL_W + 8, 118);
+            }
           } else if (compData && compData.clips) {
             // CH3 Poster
             const px0 = secToX(0), px1 = secToX(2.95);
