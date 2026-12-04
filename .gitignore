@@ -13,3 +13,7 @@ web_studio/*.bmp
 *.onnx
 *.dll
 *.pdb
+
+assets/brand_logo_orig.png
+assets/brand_logo_white.png
+assets/outro_qr.png

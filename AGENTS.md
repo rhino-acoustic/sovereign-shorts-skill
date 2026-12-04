@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\make_shorts.ps1 `
 - `make_shorts.ps1`가 자동으로 수행하는 작업:
   1. 로고 PNG가 주어지면 `tools\crop_logo.ps1`로 불필요한 투명 여백을 정밀 크롭하고, 어두운 영상 배경용 순백+컬러악센트 버전(`assets\brand_logo_white.png`)을 자동 생성한다.
   2. `-QrUrl`이 주어지면 `tools\make_qr.ps1`로 실제 스캔 가능한 QR PNG(`assets\outro_qr.png`)를 생성한다.
-  3. `ffmpeg`로 16kHz mono WAV를 추출하고 `kit-1202\subs.cmd`로 한국어 전사 + 화자 분리를 실행한다.
+  3. `ffmpeg`로 16kHz mono WAV를 추출하고 최신 `kit-1202\subs.cmd` (EG2 U2++ 2nd-pass 리랭커 + 120Hz HPF + AGC3200, 로그 `EG2U2 step=0` 확인)로 한국어 전사 + 화자 분리를 실행한다.
   4. **`tools\audit_subs.ps1` 필수 검수 게이트**를 자동 실행한다(AI CLI 문맥·오타·어절 끊김 교정 + 조사/어미 시작·줄 길이·시간 겹침 결정론적 하드 검수 → `out\subs_audited.json` & `out\audit_report.json` 생성, 치명적 위반 시 렌더링 차단).
   5. 검수를 통과한 `out\subs_audited.json`으로 `out\active.comp.json`을 생성한다(오프닝 3줄 포스터, 2.95s 본편 탑바 + 로고 페이드인, 인물소개 `bio` 자막 위치 병기→상승 핸드오프, 화자별 자막 색상 분리, 마지막 검은 엔드카드 + QR).
   6. `bin\motion_ui.exe`로 `1080×1920 30fps h264_nvenc` 최종 MP4를 굽는다.

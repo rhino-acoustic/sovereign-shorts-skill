@@ -23,7 +23,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 - **칼누끼 모델:** `models/birefnet512/model_fp16.onnx` (451.6 MB)
 - **뎁스맵 모델:** `models/dav2s/model_fp16.onnx` (47.3 MB, Depth Anything v2 Small FP16)
 - **EG2 로컬 시맨틱 모델:** `models/eg2/eg2_embed512_int2.bin` + `eg2_tokenizer.json` (63.2 MB)
-- **한국어 STT/화자분리:** `kit-1202` 자동 설치
+- **한국어 STT/화자분리:** `kit-1202` 최신 EG2 U2++ (`6f34a00` · GPU U2++ 2nd-pass 리랭커 + 120Hz HPF + AGC3200, `b13_1202.zip` SHA256 `3c092f51...`, 실행 시 `EG2U2 step=0` 출력) 자동 설치·업그레이드
+- **필수 자막 검수 게이트:** `tools/audit_subs.ps1` (AI 문맥·오타·어절 끊김 교정 + 조사/어미 시작·노이즈·시간 겹침 하드 차단)
 - **전 AI 전역 스킬 자동 등록:** `~/.claude/skills/`, `~/.agents/skills/`, `~/.codex/skills/`, `~/.gemini/skills/`
 
 ## 2. 각 AI에서 바로 사용하기

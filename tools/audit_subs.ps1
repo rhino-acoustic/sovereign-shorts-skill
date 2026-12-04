@@ -1,4 +1,4 @@
-﻿# tools/audit_subs.ps1 — 전사·자막 자동 교정 및 하드 검수 게이트
+# tools/audit_subs.ps1 — 전사·자막 자동 교정 및 하드 검수 게이트
 param(
     [Parameter(Mandatory=$true)][string]$TsvPath,
     [Parameter(Mandatory=$true)][string]$OutJsonPath,
